@@ -30,6 +30,10 @@ import preferNavForInternalLinks = require("./rules/prefer-nav-for-internal-link
 import preferMatch = require("./rules/prefer-match");
 import noDynamicTypedStylingArg = require("./rules/no-dynamic-typed-styling-arg");
 import matchSubsetDefault = require("./rules/match-subset-default");
+import noUnescapedDataInRaw = require("./rules/no-unescaped-data-in-raw");
+import noInlineEventHandler = require("./rules/no-inline-event-handler");
+import imgRequiresAlt = require("./rules/img-requires-alt");
+import noClassTextAsChild = require("./rules/no-class-text-as-child");
 
 const plugin = {
   rules: {
@@ -65,6 +69,10 @@ const plugin = {
     "prefer-match": preferMatch,
     "no-dynamic-typed-styling-arg": noDynamicTypedStylingArg,
     "match-subset-default": matchSubsetDefault,
+    "no-unescaped-data-in-raw": noUnescapedDataInRaw,
+    "no-inline-event-handler": noInlineEventHandler,
+    "img-requires-alt": imgRequiresAlt,
+    "no-class-text-as-child": noClassTextAsChild,
   },
   configs: {
     recommended: {
@@ -103,6 +111,10 @@ const plugin = {
         "fluent-html/prefer-match": "warn",
         "fluent-html/no-dynamic-typed-styling-arg": "error",
         "fluent-html/match-subset-default": "error",
+        "fluent-html/no-unescaped-data-in-raw": "error",
+        "fluent-html/no-inline-event-handler": "error",
+        "fluent-html/img-requires-alt": "error",
+        "fluent-html/no-class-text-as-child": "error",
       },
     },
   },

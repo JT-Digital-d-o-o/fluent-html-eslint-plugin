@@ -6,6 +6,7 @@ const path = require("path");
 const { RuleTester } = require("eslint");
 
 const matchSubsetDefault = require("../dist/rules/match-subset-default");
+const noUnescapedDataInRaw = require("../dist/rules/no-unescaped-data-in-raw");
 
 const fixtures = path.join(__dirname, "fixtures", "type-aware");
 const filename = path.join(fixtures, "file.ts");
@@ -154,6 +155,22 @@ runSuite("match-subset-default (no parserServices — no-op)", untypedTester, ma
     { code: `Match(st, "status", { loading: 1 }, 2)` },
   ],
   invalid: [],
+});
+
+// An imported props type is out of a syntactic rule's sight; the checker drops its numbers and closed unions.
+const RAW = `declare function Raw(html: string): unknown;\ntype Row = Record<"label", string> & Record<"total", number> & Record<"kind", "a" | "b">;\n`;
+
+runSuite("no-unescaped-data-in-raw (with types)", typedTester, noUnescapedDataInRaw, {
+  valid: [
+    { filename, code: `${RAW}export const V = (r: Row) => Raw(\`<b class="\${r.kind}">\${r.total}</b>\`);` },
+  ],
+  invalid: [
+    {
+      filename,
+      code: `${RAW}export const V = (r: Row) => Raw(\`<b>\${r.label}</b>\`);`,
+      errors: [{ messageId: "unescaped", data: { value: "r.label" } }],
+    },
+  ],
 });
 
 console.log(`\n${"=".repeat(50)}`);

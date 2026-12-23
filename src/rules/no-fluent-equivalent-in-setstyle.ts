@@ -332,7 +332,7 @@ const rule: Rule.RuleModule = {
     type: "suggestion",
     docs: {
       description:
-        "Disallow static CSS with a fluent equivalent inside setStyle/setStyles. Reserve inline styles for CSS the fluent API cannot express (dynamic values, gradients, color-mix, clamp, url).",
+        "Disallow static CSS with a fluent equivalent inside setStyle/addStyle/setStyles. Reserve inline styles for CSS the fluent API cannot express (dynamic values, gradients, color-mix, clamp, url).",
       category: "Best Practices",
       recommended: true,
     },
@@ -385,7 +385,7 @@ const rule: Rule.RuleModule = {
         if (node.arguments.length !== 1) return;
         const arg = node.arguments[0];
 
-        if (propNode.name === "setStyle") {
+        if (propNode.name === "setStyle" || propNode.name === "addStyle") {
           if (arg.type === "Literal" && typeof arg.value === "string") {
             checkCssString(arg, arg.value);
           } else if (arg.type === "TemplateLiteral") {

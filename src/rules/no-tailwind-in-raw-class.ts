@@ -26,6 +26,10 @@ const rule: Rule.RuleModule = {
         "'{{className}}' in .{{callee}}() bypasses the typed surface. Replace with: {{fluentChain}}. [autofix]",
       tailwindNoMethod:
         "'{{className}}' in .{{callee}}() is a Tailwind '{{root}}-*' utility with no fluent method. Use .cssProp() for arbitrary CSS, or file the vocab gap — raw strings are invisible to conflict detection.",
+      conditional:
+        "'{{className}}' in a conditional .setClasses() entry bypasses the typed surface. Take it out of the entry and chain .when(<the entry's condition>, (t) => t{{fluentChain}}) after the .setClasses() call, or .whenElse() when both branches add classes.",
+      classAttribute:
+        "'{{className}}' in .addAttribute(\"class\", …) bypasses the typed surface, and the attribute is dropped once the element has any other class. Replace it with: {{fluentChain}}.",
       variantNoMethod:
         "'{{className}}' in .{{callee}}() bypasses the typed surface. Move it into a variant style object — {{variantForm}} — using the canonical style keys.",
     },
@@ -78,6 +82,16 @@ const rule: Rule.RuleModule = {
       }
     }
 
+    /** The string literals a setClasses entry can put on the element: `"a"`, `on && "a"`, `on ? "a" : "b"`. */
+    function classLiterals(entry: any, conditional = false): { node: any; conditional: boolean }[] {
+      if (entry.type === "Literal") return typeof entry.value === "string" ? [{ node: entry, conditional }] : [];
+      if (entry.type === "LogicalExpression" && entry.operator === "&&") return classLiterals(entry.right, true);
+      if (entry.type === "ConditionalExpression") {
+        return [...classLiterals(entry.consequent, true), ...classLiterals(entry.alternate, true)];
+      }
+      return [];
+    }
+
     function analyze(value: string): { flagged: TokenAnalysis[]; remaining: string[] } {
       const flagged: TokenAnalysis[] = [];
       const remaining: string[] = [];
@@ -97,7 +111,7 @@ const rule: Rule.RuleModule = {
       CallExpression(node: any) {
         if (node.callee.type !== "MemberExpression" || node.callee.property.type !== "Identifier") return;
         const calleeName: string = node.callee.property.name;
-        if (calleeName !== "setClass" && calleeName !== "addClass" && calleeName !== "setClasses") return;
+        if (calleeName !== "setClass" && calleeName !== "addClass" && calleeName !== "setClasses" && calleeName !== "addAttribute") return;
         if (node.arguments.length === 0) return;
         const arg = node.arguments[0];
 
@@ -105,8 +119,29 @@ const rule: Rule.RuleModule = {
         if (calleeName === "setClasses") {
           if (arg.type !== "ArrayExpression") return;
           for (const element of arg.elements) {
-            if (element && element.type === "Literal" && typeof element.value === "string") {
-              for (const a of analyze(element.value).flagged) report(element, calleeName, a);
+            if (!element) continue;
+            for (const { node: literal, conditional } of classLiterals(element)) {
+              for (const a of analyze(literal.value).flagged) {
+                if (conditional && a.fluentChain !== null) {
+                  context.report({ node: literal, messageId: "conditional", data: { className: a.token, fluentChain: a.fluentChain } });
+                } else {
+                  report(literal, calleeName, a);
+                }
+              }
+            }
+          }
+          return;
+        }
+
+        // Not fixed: the element may have classes the attribute is losing to today.
+        if (calleeName === "addAttribute") {
+          const value = node.arguments[1];
+          if (arg.value !== "class" || value?.type !== "Literal" || typeof value.value !== "string") return;
+          for (const a of analyze(value.value).flagged) {
+            if (a.fluentChain !== null) {
+              context.report({ node: value, messageId: "classAttribute", data: { className: a.token, fluentChain: a.fluentChain } });
+            } else {
+              report(value, calleeName, a);
             }
           }
           return;

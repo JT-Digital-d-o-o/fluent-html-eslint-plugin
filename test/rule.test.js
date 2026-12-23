@@ -2227,6 +2227,224 @@ runTsSuite("no-dynamic-typed-styling-arg (Styler annotations)", noDynamicTypedSt
 });
 
 // ------------------------------------
+// no-unescaped-data-in-raw
+// ------------------------------------
+
+const noUnescapedDataInRaw = require("../dist/rules/no-unescaped-data-in-raw");
+const inRaw = (value, messageId = "unescaped") => ({ messageId, data: { value } });
+
+runTsSuite("no-unescaped-data-in-raw", noUnescapedDataInRaw, {
+  valid: [
+    // Escaped, or rendered by fluent-html
+    "const V = (u) => Raw(`<b>${escapeHtml(u.name)}</b>`);",
+    "const V = (hit) => Raw(`${escapeHtml(hit.before)}${render(Mark(hit.match))}${escapeHtml(hit.after)}`);",
+    "const V = (parts) => Raw(parts.map((part) => render(Part(part))).join(''));",
+    "const V = (u) => { const name = escapeHtml(u.name); return Raw(`<b>${name}</b>`); };",
+    // Passed whole: sanitized markup, an icon and hostile input look the same
+    "const V = (article) => Raw(article.html);",
+    "const V = ({ content }) => Raw(content);",
+    "const V = (article) => Raw(article.html || '');",
+    "const V = (open) => Raw(open ? OPEN_ICON : CLOSED_ICON);",
+    // The app's own text
+    "const SIZE = 24; const V = () => Raw(`<svg width=\"${SIZE}\"></svg>`);",
+    "import { TITLE } from './copy'; const V = () => Raw(`<b>${TITLE}</b>`);",
+    "const ROWS = [{ name: 'a' }]; const V = () => Raw(ROWS.map((row) => `<li>${row.name}</li>`).join(''));",
+    "const V = () => ForEach(ROWS, (row) => Raw(`<li>${row.name}</li>`));",
+    // Named as markup, a class or an id
+    "const V = (p) => Raw(`<span class=\"${p.className}\">${p.iconSvg}</span>`);",
+    "const V = (p) => Raw(`<svg><path d=\"${p.path}\"/></svg>`);",
+    "const V = (row) => Raw(`<tr id=\"row-${row.id}\"></tr>`);",
+    // Numbers: by annotation, by arithmetic, by name, by index
+    "type P = { total: number; kind: 'a' | 'b' }; const V = (p: P) => Raw(`<b class=\"${p.kind}\">${p.total}</b>`);",
+    "function V({ total }: { total: number }) { return Raw(`<b>${total}</b>`); }",
+    "const V = (p) => Raw(`<rect x=\"${p.left * 2}\" y=\"${p.top - 4}\"/>`);",
+    "const V = (p) => Raw(`<b>${p.rows.length}</b>`);",
+    "const V = (points) => Raw(points.map((p) => `<circle cx=\"${p.x}\" cy=\"${p.y}\"/>`).join(''));",
+    "const V = (rows) => Raw(rows.map((_, i) => `<i>${i}</i>`).join(''));",
+    // CSS has no escape to point at
+    "const V = (p) => Raw(`<style>.a { color: ${p.color} }</style>`);",
+    // Not the library's Raw
+    "const V = (u) => html.Raw(`<b>${u.name}</b>`);",
+    "const V = () => Raw();",
+  ],
+  invalid: [
+    // The Strict Tags mistake: data interpolated into markup the code vouches for
+    { code: "const V = (comment) => Div(Raw(`<strong>${comment.body}</strong>`));", errors: [inRaw("comment.body")] },
+    { code: "const V = (u) => Raw('<b>' + u.name + '</b>');", errors: [inRaw("u.name")] },
+    { code: "const V = ({ title }) => Raw(`<title>${title}</title>`);", errors: [inRaw("title")] },
+    { code: "type P = { title: string }; const V = (p: P) => Raw(`<b>${p.title}</b>`);", errors: [inRaw("p.title")] },
+    { code: "async function v(db) { const u = await db.user(); return Raw(`<b>${u.name}</b>`); }", errors: [inRaw("u.name")] },
+    { code: "const V = (users) => { for (const u of users) out(Raw(`<b>${u.name}</b>`)); };", errors: [inRaw("u.name")] },
+    { code: "const V = (p) => ForEach(p.users, (u) => Raw(`<b>${u.name}</b>`));", errors: [inRaw("u.name")] },
+    // The whole interpolation is named, so escapeHtml() goes around the slice and not inside it
+    { code: "const V = (u) => Raw(`<b>${u.name.trim().slice(0, 9)}</b>`);", errors: [inRaw("u.name.trim().slice(0, 9)")] },
+    { code: "const V = (u) => Raw(`<b>${String(u.name)}</b>`);", errors: [inRaw("String(u.name)")] },
+    { code: "const V = (u) => Raw(`<b>${u.name ?? 'Anon'}</b>`);", errors: [inRaw("u.name ?? 'Anon'")] },
+    { code: "const V = (u) => Raw(`<b>${u.tags.map((t) => t.name).join(', ')}</b>`);", errors: [inRaw("u.tags.map((t) => t.name).join(', ')")] },
+    // A branch is named alone: the other one may be markup
+    { code: "const V = (u) => Raw(`<b>${u.name ? u.name : '<br>'}</b>`);", errors: [inRaw("u.name")] },
+    { code: "const V = (u) => Raw(`<b>${u.vip && u.name}</b>`);", errors: [inRaw("u.name")] },
+    // Reported where the value enters the markup, through a const, a map or a function of the file
+    { code: "const V = (d) => { const qty = d?.quantity ?? '1'; return Raw(`<input value=\"${qty}\">`); };", errors: [inRaw("qty")] },
+    { code: "const V = (rows) => { const items = rows.map((r) => `<li>${r.label}</li>`).join(''); return Raw(`<ul>${items}</ul>`); };", errors: [inRaw("r.label")] },
+    { code: "function foot(c) { return `<p>${c.address}</p>`; } const V = (c) => Raw(foot(c));", errors: [inRaw("c.address")] },
+    { code: "function foot(c) { return `<p>${c.address}</p>`; } const V = (c) => Div(Raw(foot(c)), Raw(foot(c)));", errors: [inRaw("c.address")] },
+    // escapeHtml() alone is not enough in these two
+    { code: "const V = (u) => Raw(`<a href=\"${u.website}\">Site</a>`);", errors: [inRaw("u.website", "url")] },
+    { code: "const V = (u) => Raw(`<script>greet('${u.name}')</script>`);", errors: [inRaw("u.name", "code")] },
+    { code: "const V = (u) => Raw(`<button onclick=\"greet('${u.name}')\">Hi</button>`);", errors: [inRaw("u.name", "code")] },
+    { code: "const V = (u) => Raw(`<script>go()</script><b>${u.name}</b>`);", errors: [inRaw("u.name")] },
+  ],
+});
+
+// ------------------------------------
+// no-inline-event-handler
+// ------------------------------------
+
+const noInlineEventHandler = require("../dist/rules/no-inline-event-handler");
+const inHandler = (value, attr = "hx-on:click") => ({ messageId: "dataInHandler", data: { value, attr } });
+
+runTsSuite("no-inline-event-handler", noInlineEventHandler, {
+  valid: [
+    // Static handlers: many have no verb that does the same
+    "Input().addAttribute('hx-on:input', \"this.nextElementSibling.value = this.value\")",
+    "Div().addAttribute('hx-on:click', TOGGLE_CODE)",
+    "const V = (id) => Div().addAttribute('hx-on:click', openModal(id))",
+    "Div().addAttribute('hx-on:click', `document.getElementById('${ids.panel.id}').remove()`)",
+    "const V = (row) => Div().addAttribute('hx-on:click', `document.getElementById('row-${row.id}').remove()`)",
+    "const V = (rows) => rows.map((row, i) => Input().addAttribute('hx-on:input', `show(${i})`))",
+    "const V = (p: { max: number }) => Input().addAttribute('hx-on:input', `count(this, ${p.max})`)",
+    // A wrapper that hands its caller's code on
+    "const V = ({ onClick }) => Button().addAttribute('hx-on:click', onClick)",
+    "const V = (u) => Button().setDataAttrs({ name: u.name }).addAttribute('hx-on:click', 'pick(this.dataset.name)')",
+    // Not handlers
+    "Div().addAttribute('data-on', 'x')",
+    "Div().addAttribute(key, `f('${name}')`)",
+    "el.setAttribute('onclick', 'go()')",
+  ],
+  invalid: [
+    { code: "Button('Go').addAttribute('onclick', 'go()')", errors: [{ messageId: "onAttribute", data: { attr: "onclick" } }] },
+    { code: "Input().addAttribute('onChange', handler)", errors: [{ messageId: "onAttribute", data: { attr: "onChange" } }] },
+    // The Strict Tags mistake: a handler's code comes from data
+    { code: "const V = (u) => Button('Go').addAttribute('hx-on:click', `greet('${u.name}')`)", errors: [inHandler("u.name")] },
+    { code: "const V = (u) => Button('Go').addAttribute('hx-on::after:swap', 'greet(\"' + u.name + '\")')", errors: [inHandler("u.name", "hx-on::after:swap")] },
+    // Replacing the quote still lets a backslash through
+    {
+      code: "const V = (c) => { const name = c.name.replace(/'/g, \"\\\\'\"); return Div().addAttribute('hx-on:click', `pick('${name}')`); }",
+      errors: [inHandler("name")],
+    },
+    { code: "const V = ({ name }: { name: string }) => Div().addAttribute('hx-on:click', `select('${name}')`)", errors: [inHandler("name")] },
+  ],
+});
+
+// ------------------------------------
+// img-requires-alt
+// ------------------------------------
+
+const imgRequiresAlt = require("../dist/rules/img-requires-alt");
+const missingAlt = [{ messageId: "missingAlt" }];
+
+runSuite("img-requires-alt", imgRequiresAlt, {
+  valid: [
+    'Img().setSrc("/a.png").setAlt("A red kite")',
+    'Img().setSrc("/a.png").setAlt("")',
+    'Img().setAlt(photo.caption).setSrc(photo.src)',
+    'Img().setSrc("/a.png").addAttribute("alt", "")',
+    'Div(Img().setSrc("/a.png").when(user.name, (t) => t.setAlt(user.name)))',
+    'Div(Img().setSrc("/a.png").apply(avatar))',
+    // The alt can come later
+    'const img = Img().setSrc(src); if (lazy) img.setLoading("lazy"); img.setAlt(alt)',
+    'canvas.Img()',
+  ],
+  invalid: [
+    // The Strict Tags mistake
+    { code: 'render(Img().setSrc("/logo.png"))', errors: missingAlt },
+    { code: 'Div(Img())', errors: missingAlt },
+    { code: 'IfThen(user.avatar, (src) => Img().setSrc(src).rounded("full"))', errors: missingAlt },
+    { code: 'function Logo() { return Img().setSrc("/logo.svg").setWidth(120) }', errors: missingAlt },
+    { code: 'Div(Img().setSrc("/a.png").when(big, (t) => t.w("full")))', errors: missingAlt },
+    { code: 'A(Img().setSrc("/a.png")).setAlt("no such setter")', errors: missingAlt },
+  ],
+});
+
+// ------------------------------------
+// no-class-text-as-child
+// ------------------------------------
+
+const noClassTextAsChild = require("../dist/rules/no-class-text-as-child");
+
+runSuite("no-class-text-as-child", noClassTextAsChild, {
+  valid: [
+    'Div(P("Body")).flex().gap("4")',
+    'Div("Up to 4 seats", P("Body"))',
+    'P("table block", Span("x"))',
+    'P("flex-1", Span("x"))',
+    'Div("flex gap-4 and more", P("Body"))',
+    // Class names shown on purpose
+    'Code("flex gap-4", Br())',
+    'Span("text-5xl font-bold bg-gradient-to-r")',
+    'Card("flex gap-4", P("Body"))',
+    'Div(classes, P("Body"))',
+  ],
+  invalid: [
+    // The Strict Tags mistake
+    {
+      code: 'Div("flex gap-4", P("Body"))',
+      errors: [{ messageId: "classText", data: { text: "flex gap-4", chain: '.flex().gap("4")' } }],
+    },
+    {
+      code: 'Button("px-4 hover:bg-primary", "Save")',
+      errors: [{ messageId: "classText", data: { text: "px-4 hover:bg-primary", chain: '.px("4").hover({ bg: "primary" })' } }],
+    },
+    { code: 'Div("flex place-items-center", P("Body"))', errors: [{ messageId: "classTextNoChain" }] },
+  ],
+});
+
+// ------------------------------------
+// Class and style text through the paths the rules used to miss
+// ------------------------------------
+
+runSuite("no-tailwind-in-raw-class (conditional setClasses entries, the class attribute)", noTailwindInRawClass, {
+  valid: [
+    'Div().setClasses(["js-card", active && "is-active", open ? "is-open" : ""])',
+    'Div().addAttribute("class", "js-card")',
+    'Div().addAttribute("data-class", "p-4")',
+    'Div().addAttribute("class", classes)',
+  ],
+  invalid: [
+    {
+      code: 'Div().setClasses([active && "bg-primary"])',
+      errors: [{ messageId: "conditional", data: { className: "bg-primary", fluentChain: '.bg("primary")' } }],
+    },
+    {
+      code: 'Div().setClasses(["js-tab", active ? "font-bold" : "text-dim"])',
+      errors: [
+        { messageId: "conditional", data: { className: "font-bold", fluentChain: '.font("bold")' } },
+        { messageId: "conditional", data: { className: "text-dim", fluentChain: '.text("dim")' } },
+      ],
+    },
+    {
+      code: 'Div().addAttribute("class", "p-4 js-card")',
+      errors: [{ messageId: "classAttribute", data: { className: "p-4", fluentChain: '.p("4")' } }],
+    },
+  ],
+});
+
+runSuite("no-fluent-equivalent-in-setstyle (addStyle)", noFluentEquivalentInSetstyle, {
+  valid: [
+    'Div().addStyle("anchor-name: --menu")',
+    'Div().addStyle("position-try-fallbacks: flip-inline")',
+    "Div().addStyle(`width: ${progress}%`)",
+  ],
+  invalid: [
+    {
+      code: 'Div().addStyle("width: 44px")',
+      errors: [{ messageId: "useFluentEquivalent", data: { decl: "width: 44px", suggestion: '.w("px", 44)' } }],
+    },
+  ],
+});
+
+// ------------------------------------
 // Summary
 // ------------------------------------
 

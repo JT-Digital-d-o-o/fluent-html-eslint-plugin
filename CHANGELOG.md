@@ -2,6 +2,22 @@
 
 All notable changes to `eslint-plugin-fluent-html` are documented here.
 
+## [4.3.0] - Unreleased - Unescaped data, inline handlers, missing alt text
+
+Four new rules, all errors in `recommended` and none autofixed, and two existing rules that see more. An app that lints with `recommended` may see new errors.
+
+### ✨ Added
+
+- **`no-unescaped-data-in-raw`** reports a run-time value interpolated into the markup of `Raw()`: ``Raw(`<b>${user.name}</b>`)``. It follows a local const, a `.map(…).join("")` and a function of the same file to the place the value enters the markup, and has its own message for a URL attribute and for JavaScript, where `escapeHtml()` is not enough. A value passed whole (`Raw(article.html)`) is not reported: sanitized markup, an icon and hostile input look the same there. With type information it also drops numbers and closed literal unions that come from an imported type.
+- **`no-inline-event-handler`** reports `.addAttribute("onclick", …)` and every other `on*` attribute, which fluent-html throws on when it builds the page, and a run-time value written into the code of an `hx-on` handler (``.addAttribute("hx-on:click", `greet('${user.name}')`)``), also behind a `.replace(/'/g, …)`. A static `hx-on` handler is not reported.
+- **`img-requires-alt`** reports an `Img()` chain with no alt text. `.setAlt("")` is right for a decorative image. An image held in a variable, or handed to a preset with `.apply(avatar)`, is skipped.
+- **`no-class-text-as-child`** reports Tailwind class text passed as the first child, `Div("flex gap-4", P("Body"))`, which renders as visible text.
+
+### 🔧 Changed
+
+- **`no-tailwind-in-raw-class` reads conditional `setClasses` entries** (`active && "bg-primary"`, `active ? "…" : "…"`), and suggests `.when()` / `.whenElse()`. It also reads `.addAttribute("class", "…")`. Neither is autofixed.
+- **`no-fluent-equivalent-in-setstyle` reads `.addStyle("…")`** the way it reads `.setStyle("…")`.
+
 ## [4.2.0] - 2026-12-23 - Exact fluent calls for more inline styles
 
 Follows fluent-html 8.2.0's background, position, aspect-ratio and `backdrop` vocabulary. By @borut-t (#1). `no-fluent-equivalent-in-setstyle` reports more static styles than 4.1.0, so an app that sets it to `error` may see new findings; the rule only suggests, it does not autofix.
