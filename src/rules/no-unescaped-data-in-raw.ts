@@ -10,7 +10,7 @@ const PASS_THROUGH = new Set([
   "slice", "substring", "substr",
 ]);
 
-// Names that say markup, a class or a number wherever they stand, and those that only say it inside a tag.
+// Names that say markup, a class or a number, and those that only say it inside a tag. In code no name is safe.
 const NOT_TEXT = new Set([
   "svg", "icon", "markup", "class", "classes", "css", "style", "styles", "length", "x", "y", "width", "height",
 ]);
@@ -18,7 +18,9 @@ const NOT_TEXT_IN_TAG = new Set(["html", "path", "script", "id"]);
 
 const URL_ATTRIBUTES = new Set(["href", "xlink:href", "src", "action", "formaction", "poster", "cite", "data"]);
 
-type Position = "text" | "tag" | "url" | "code" | "srcdoc" | "attribute" | "style";
+type Position = "text" | "tag" | "url" | "code" | "json" | "srcdoc" | "attribute" | "style";
+
+const JSON_SCRIPT = /^<script\b[^>]*\stype\s*=\s*["']?application\/(?:ld\+)?json\b/i;
 
 const OPEN_TAG = /<[a-z](?:[^"'>]|"[^"]*"|'[^']*')*("[^"]*|'[^']*)?$/i;
 
@@ -31,7 +33,9 @@ function isInBody(tag: "script" | "style", before: string): boolean {
 
 /** Where in the markup a value lands, read from the text before it. `tag` is inside a tag and outside quotes. */
 function positionAfter(before: string): Position {
-  if (isInBody("script", before)) return "code";
+  if (isInBody("script", before)) {
+    return JSON_SCRIPT.test(before.slice(before.toLowerCase().lastIndexOf("<script"))) ? "json" : "code";
+  }
   if (isInBody("style", before)) return "style";
   const tag = OPEN_TAG.exec(before);
   if (!tag) return "text";
@@ -50,6 +54,7 @@ const MESSAGE: Record<Exclude<Position, "style">, string> = {
   url: "url",
   srcdoc: "srcdoc",
   code: "code",
+  json: "json",
 };
 
 const rule: Rule.RuleModule = {
@@ -63,7 +68,7 @@ const rule: Rule.RuleModule = {
     },
     messages: {
       unescaped:
-        "'{{value}}' goes into this Raw() markup unescaped, so any HTML in it becomes part of the page. Build the markup from elements, which escape their text; if it has to stay a string and '{{value}}' is plain text, wrap it in escapeHtml() from fluent-html, which is enough in text or a quoted attribute.",
+        "'{{value}}' goes into this Raw() markup unescaped, so any HTML in it becomes part of the page. Build the markup from elements, which escape their text; if it has to stay a string and '{{value}}' is plain text, wrap it in escapeHtml() from fluent-html, which is enough in text or a quoted attribute. If it is part of a plain-text string that is also used outside Raw(), wrap that whole string where it enters the markup instead: ${escapeHtml(…)}.",
       url:
         "'{{value}}' goes into a URL attribute of this Raw() markup unescaped, so it can end the attribute or be a javascript: URL. Build the tag from its element, whose URL setter checks it; if it has to stay a string, keep the attribute quoted and write escapeHtml(sanitizeUrl(…)) around the value, both from fluent-html.",
       unquoted:
@@ -72,6 +77,8 @@ const rule: Rule.RuleModule = {
         "'{{value}}' goes into srcdoc, which the browser reads as HTML even after escapeHtml(). Build the tag with Iframe() and the document inside it from elements: .setSrcdoc(render(…)).",
       code:
         "'{{value}}' goes into JavaScript in this Raw() markup, where escapeHtml() does not protect it. Put the value in a data attribute of an element (.setDataAttrs({ … })) and read it from that element's dataset in the script.",
+      json:
+        "'{{value}}' goes into JSON in this Raw() markup, where a quote in it breaks the JSON, </script> ends the tag and escapeHtml() does not help. Build the whole object and make it the only thing inside the script tag: ${JSON.stringify({ … }).replace(/</g, \"\\\\u003c\")}.",
     },
     schema: [],
   },
@@ -79,8 +86,11 @@ const rule: Rule.RuleModule = {
   create(context: Rule.RuleContext): Rule.RuleListener {
     let find: ReturnType<typeof createDataFinder> | null = null;
     const reported = new Set<any>();
-    const isNotText = (word: string, before: string): boolean =>
-      NOT_TEXT.has(word) || (NOT_TEXT_IN_TAG.has(word) && positionAfter(before) !== "text");
+    const isNotText = (word: string, before: string): boolean => {
+      const position = positionAfter(before);
+      if (position === "code" || position === "json") return false;
+      return NOT_TEXT.has(word) || (NOT_TEXT_IN_TAG.has(word) && position !== "text");
+    };
 
     return {
       CallExpression(node: any) {

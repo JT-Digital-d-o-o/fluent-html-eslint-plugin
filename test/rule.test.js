@@ -2272,6 +2272,11 @@ runTsSuite("no-unescaped-data-in-raw", noUnescapedDataInRaw, {
     "const V = (u) => Raw(`<script>const u = ${JSON.stringify(u)}</script>`);",
     "const V = (u) => { let out = '<b>'; out += u.name; return Raw(out); };",
     "import { row } from './rows'; const V = (u) => Raw(`<ul>${row(u)}</ul>`);",
+    "const V = (u) => Raw(`<b>${u['name']} ${u.names[0]}</b>`);",
+    "class C { view() { return Raw(`<b>${this.name}</b>`); } }",
+    "const V = (u) => Raw(`<b>${[u.first, u.last].join(' ')}</b>`);",
+    "const V = (u) => Raw(html`<b>${u.name}</b>`);",
+    "const V = (u) => new RawString(`<b>${u.name}</b>`);",
     "const V = () => { const user = currentUser(); return Raw(`<b>${user.name}</b>`); };",
     // CSS has no escape to point at
     "const V = (p) => Raw(`<style>.a { color: ${p.color} }</style>`);",
@@ -2316,6 +2321,11 @@ runTsSuite("no-unescaped-data-in-raw", noUnescapedDataInRaw, {
     { code: "const V = (u) => Raw(`<b title=${u.name}>x</b>`);", errors: [inRaw("u.name", "unquoted")] },
     { code: "const V = (u) => Raw(`<iframe srcdoc=\"<p>${u.bio}</p>\"></iframe>`);", errors: [inRaw("u.bio", "srcdoc")] },
     { code: "const V = (u) => Raw(`<p title='a > b'>it's ${u.name}</p>`);", errors: [inRaw("u.name")] },
+    // No name is safe in code
+    { code: "const V = (r) => Raw(`<button onclick=\"load('${r.path}')\">Load</button>`);", errors: [inRaw("r.path", "code")] },
+    { code: "const V = (r) => Raw(`<script>load('${r.id}', '${r.icon}')</script>`);", errors: [inRaw("r.id", "code"), inRaw("r.icon", "code")] },
+    { code: "const V = (a) => Raw(`<script type=\"application/ld+json\">{\"name\":\"${a.title}\"}</script>`);", errors: [inRaw("a.title", "json")] },
+    { code: "const V = (a) => Raw(`<script type='application/ld+json'>{}</script><script>go('${a.title}')</script>`);", errors: [inRaw("a.title", "code")] },
     // Names that say markup or an id only inside a tag
     { code: "const V = (row) => Raw(`<td>${row.id}</td><td>${row.path}</td>`);", errors: [inRaw("row.id"), inRaw("row.path")] },
     { code: "const V = (c) => Raw(`<strong>${c.html}</strong>`);", errors: [inRaw("c.html")] },
@@ -2424,8 +2434,20 @@ runSuite("no-tailwind-in-raw-class (conditional setClasses entries, the class at
     {
       code: 'Div().setClasses([a > 0 && (b ? "p-4" : "p-2")])',
       errors: [
-        { messageId: "conditional", data: { className: "p-4", condition: "Boolean(a > 0) && Boolean(b)", fluentChain: '.p("4")' } },
-        { messageId: "conditional", data: { className: "p-2", condition: "Boolean(a > 0) && !(b)", fluentChain: '.p("2")' } },
+        { messageId: "conditional", data: { className: "p-4", condition: "Boolean((a > 0) && (b))", fluentChain: '.p("4")' } },
+        { messageId: "conditional", data: { className: "p-2", condition: "Boolean((a > 0) && !(b))", fluentChain: '.p("2")' } },
+      ],
+    },
+    {
+      code: 'Div().setClasses([mode === "a  b" && "p-4"])',
+      errors: [{ messageId: "conditional", data: { className: "p-4", condition: 'Boolean(mode === "a  b")', fluentChain: '.p("4")' } }],
+    },
+    // A condition over more than one line is named, not printed
+    {
+      code: 'Div().setClasses([\n  (a && // why\n    b) ? "p-4" : "p-2",\n])',
+      errors: [
+        { messageId: "conditional", data: { className: "p-4", condition: "Boolean(<the condition from line 2>)", fluentChain: '.p("4")' } },
+        { messageId: "conditional", data: { className: "p-2", condition: "!(<the condition from line 2>)", fluentChain: '.p("2")' } },
       ],
     },
     {

@@ -2,6 +2,8 @@
 // renders on the installed fluent-html. The rewritten code must also lint clean under every recommended rule.
 
 const assert = require("assert");
+const path = require("path");
+const ts = require("typescript");
 const { Linter } = require("eslint");
 const fluent = require("fluent-html");
 const plugin = require("../dist/index");
@@ -18,6 +20,23 @@ function rendered(code, ...args) {
   const view = new Function(...Object.keys(fluent), `return (${code});`)(...Object.values(fluent));
   return fluent.render(view(...args));
 }
+
+function typeErrors(code) {
+  const file = path.join(__dirname, "follow-message.virtual.ts");
+  const options = { strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, types: [] };
+  const host = ts.createCompilerHost(options);
+  const { getSourceFile, fileExists } = host;
+  const text = `import { Div } from "fluent-html";\nexport const V = ${code};\n`;
+  host.fileExists = (name) => name === file || fileExists(name);
+  host.getSourceFile = (name, ...rest) => (name === file ? ts.createSourceFile(name, text, ...rest) : getSourceFile(name, ...rest));
+  return ts.getPreEmitDiagnostics(ts.createProgram([file], options, host)).map((d) => `TS${d.code}`);
+}
+
+// The check itself has to see what it is for: two Boolean() calls do not narrow.
+assert.deepStrictEqual(
+  typeErrors('(user: { on: boolean } | null) => Div().when(Boolean(user) && Boolean(user.on), (t) => t.p("4"))'),
+  ["TS18047"],
+);
 
 const HOSTILE = { name: `"><img src=x onerror=alert(1)>'`, url: "javascript:alert(1)" };
 const NAME = "&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&#39;";
@@ -40,6 +59,15 @@ const cases = [
     after: "(u) => Raw(`<b>${escapeHtml(u.name)}</b>`)",
     args: [HOSTILE],
     html: `<b>${NAME}</b>`,
+  },
+  {
+    message: "unescaped, in a string that is also shown as text",
+    rule: "no-unescaped-data-in-raw",
+    says: "wrap that whole string where it enters the markup instead: ${escapeHtml(…)}",
+    before: "(u) => { const name = `${u.first} ${u.last}`; return Div(name, Raw(`<b>${name}</b>`)); }",
+    after: "(u) => { const name = `${u.first} ${u.last}`; return Div(name, Raw(`<b>${escapeHtml(name)}</b>`)); }",
+    args: [{ first: "A&B", last: "<i>" }],
+    html: "<div>A&amp;B &lt;i&gt;\n<b>A&amp;B &lt;i&gt;</b></div>",
   },
   {
     message: "unescaped, in a quoted attribute",
@@ -96,6 +124,16 @@ const cases = [
     html: `<div data-name="${NAME}"><script>greet(document.currentScript.parentElement.dataset.name)</script></div>`,
   },
   {
+    message: "json",
+    rule: "no-unescaped-data-in-raw",
+    says: '${JSON.stringify({ … }).replace(/</g, "\\\\u003c")}',
+    before: "(a) => Raw(`<script type=\"application/ld+json\">{\"@type\":\"Article\",\"name\":\"${a.name}\"}</script>`)",
+    after: "(a) => Raw(`<script type=\"application/ld+json\">${JSON.stringify({ \"@type\": \"Article\", name: a.name }).replace(/</g, \"\\\\u003c\")}</script>`)",
+    args: [{ name: '"</script><script>alert(1)</script>' }],
+    html: /^<script type="application\/ld\+json">[^<]*<\/script>$/,
+    check: (html, a) => assert.deepStrictEqual(JSON.parse(html.slice(html.indexOf(">") + 1, html.lastIndexOf("<"))), { "@type": "Article", name: a.name }),
+  },
+  {
     message: "dataInHandler",
     rule: "no-inline-event-handler",
     says: "Put it in a data attribute (.setDataAttrs({ … })) and read it in the handler from this.dataset",
@@ -131,6 +169,17 @@ const cases = [
     args: [count],
     html: `<div class="${classes}"></div>`,
   })),
+  // Nested: the second condition reads what the first one narrows
+  ...[[null, ""], [{ on: true }, "p-4"], [{ on: false }, "p-2"]].map(([user, classes]) => ({
+    message: `conditional, nested, user = ${JSON.stringify(user)}`,
+    rule: "no-tailwind-in-raw-class",
+    says: "chain .when(Boolean((user) && !(user.on)), (t) => t.p(\"2\"))",
+    before: "(user) => Div().setClasses([\"js-user\", user && (user.on ? \"p-4\" : \"p-2\")])",
+    after: "(user) => Div().setClasses([\"js-user\"]).when(Boolean((user) && (user.on)), (t) => t.p(\"4\")).when(Boolean((user) && !(user.on)), (t) => t.p(\"2\"))",
+    args: [user],
+    param: "user: { on: boolean } | null",
+    html: `<div class="${`js-user ${classes}`.trim()}"></div>`,
+  })),
   {
     message: "classAttribute",
     rule: "no-tailwind-in-raw-class",
@@ -150,6 +199,8 @@ for (const c of cases) {
     const html = rendered(c.after, ...(c.args ?? []));
     if (c.html instanceof RegExp) assert.match(html, c.html);
     else assert.strictEqual(html, c.html);
+    c.check?.(html, ...c.args);
+    if (c.param) assert.deepStrictEqual(typeErrors(c.after.replace(/^\(\w+\)/, `(${c.param})`)), []);
   } catch (e) {
     failed++;
     console.log(`❌ ${c.message}: ${e.message}`);

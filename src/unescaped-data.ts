@@ -63,7 +63,8 @@ function isClosedType(type: any): boolean {
 export function createDataFinder(sourceCode: SourceCode, options: Options): (node: any) => DataValue[] {
   const scopes = sourceCode.scopeManager;
   const services = (sourceCode as any).parserServices;
-  const checker = services?.program?.getTypeChecker?.();
+  // Without a tsconfig, parser v5 still hands over a program of the one file, where every import is `any`.
+  const checker = services?.hasFullTypeInformation === false ? undefined : services?.program?.getTypeChecker?.();
 
   function resolve(identifier: any): any | null {
     let scope: any = null;

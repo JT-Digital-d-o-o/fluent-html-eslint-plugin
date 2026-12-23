@@ -84,20 +84,28 @@ const rule: Rule.RuleModule = {
 
     /**
      * The string literals a setClasses entry can put on the element, each with the .when() condition that keeps its
-     * meaning: .when() skips only false, null and undefined, so `""` and `0` have to go through Boolean().
+     * meaning: .when() skips only false, null and undefined, so `""` and `0` have to go through Boolean(). One
+     * Boolean() around all of it, since `Boolean(user) && user.on` does not narrow `user`.
      */
     function classLiterals(entry: any, conditions: string[] = []): { node: any; condition: string | null }[] {
       if (entry.type === "Literal") {
-        return typeof entry.value === "string" ? [{ node: entry, condition: conditions.join(" && ") || null }] : [];
+        if (typeof entry.value !== "string") return [];
+        const [first] = conditions;
+        if (conditions.length > 1) return [{ node: entry, condition: `Boolean(${conditions.join(" && ")})` }];
+        return [{ node: entry, condition: first === undefined || first.startsWith("!(") ? first ?? null : `Boolean${first}` }];
       }
-      const text = (node: any): string => context.sourceCode.getText(node).replace(/\s+/g, " ");
+      // Put on one line, a `//` comment would swallow the rest and a template literal would change.
+      const text = (node: any): string => {
+        const source = context.sourceCode.getText(node);
+        return source.includes("\n") ? `(<the condition from line ${node.loc.start.line}>)` : `(${source})`;
+      };
       if (entry.type === "LogicalExpression" && entry.operator === "&&") {
-        return classLiterals(entry.right, [...conditions, `Boolean(${text(entry.left)})`]);
+        return classLiterals(entry.right, [...conditions, text(entry.left)]);
       }
       if (entry.type === "ConditionalExpression") {
         return [
-          ...classLiterals(entry.consequent, [...conditions, `Boolean(${text(entry.test)})`]),
-          ...classLiterals(entry.alternate, [...conditions, `!(${text(entry.test)})`]),
+          ...classLiterals(entry.consequent, [...conditions, text(entry.test)]),
+          ...classLiterals(entry.alternate, [...conditions, `!${text(entry.test)}`]),
         ];
       }
       return [];
