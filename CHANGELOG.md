@@ -2,7 +2,13 @@
 
 All notable changes to `eslint-plugin-fluent-html` are documented here.
 
-## [Unreleased]
+## [4.2.0] - 2026-12-23 - Exact fluent calls for more inline styles
+
+Follows fluent-html 8.2.0's background, position, aspect-ratio and `backdrop` vocabulary. By @borut-t (#1). `no-fluent-equivalent-in-setstyle` reports more static styles than 4.1.0, so an app that sets it to `error` may see new findings; the rule only suggests, it does not autofix.
+
+### 📦 Packaging
+
+- **`fluent-html` peer floor raised to `>=8.2.0`**: the suggested `.aspect("16/9")`, `.bg("cover")` and `.object("top")` are type errors on 8.1.
 
 ### ✨ Added
 

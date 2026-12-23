@@ -4,6 +4,8 @@
 
 ## Current Focus
 
+**Renumbered 2026-12-23:** 4.2.0 shipped borut-t's PR #1 for fluent-html 8.2.0. Below and in review-v8.2, read planned plugin 4.2.0 as 4.3.0 and 4.3.0 as 4.4.0; planned fluent-html 8.1.1 is 8.2.1 and 8.2.0 is 8.3.0.
+
 The plugin half of the fluent-html v8.2.0 review run. Plugin 4.2.0 comes first: it makes
 `no-tailwind-in-raw-class` autofixes and the dynamic-argument rewrites compile and stops
 `prefer-set-method` autofixing a raw href, and no lib release gates it. See
