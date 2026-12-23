@@ -27,9 +27,9 @@ const rule: Rule.RuleModule = {
       tailwindNoMethod:
         "'{{className}}' in .{{callee}}() is a Tailwind '{{root}}-*' utility with no fluent method. Use .cssProp() for arbitrary CSS, or file the vocab gap — raw strings are invisible to conflict detection.",
       conditional:
-        "'{{className}}' in a conditional .setClasses() entry bypasses the typed surface. Take it out of the entry and chain .when(<the entry's condition>, (t) => t{{fluentChain}}) after the .setClasses() call, or .whenElse() when both branches add classes.",
+        "'{{className}}' in a conditional .setClasses() entry bypasses the typed surface. Take it out of the entry and chain .when({{condition}}, (t) => t{{fluentChain}}) after the .setClasses() call.",
       classAttribute:
-        "'{{className}}' in .addAttribute(\"class\", …) bypasses the typed surface, and the attribute is dropped once the element has any other class. Replace it with: {{fluentChain}}.",
+        "'{{className}}' in .addAttribute(\"class\", …) bypasses the typed surface. Remove the attribute, chain {{fluentChain}} instead, and move any class in it that is not Tailwind to .cssClass().",
       variantNoMethod:
         "'{{className}}' in .{{callee}}() bypasses the typed surface. Move it into a variant style object — {{variantForm}} — using the canonical style keys.",
     },
@@ -82,12 +82,23 @@ const rule: Rule.RuleModule = {
       }
     }
 
-    /** The string literals a setClasses entry can put on the element: `"a"`, `on && "a"`, `on ? "a" : "b"`. */
-    function classLiterals(entry: any, conditional = false): { node: any; conditional: boolean }[] {
-      if (entry.type === "Literal") return typeof entry.value === "string" ? [{ node: entry, conditional }] : [];
-      if (entry.type === "LogicalExpression" && entry.operator === "&&") return classLiterals(entry.right, true);
+    /**
+     * The string literals a setClasses entry can put on the element, each with the .when() condition that keeps its
+     * meaning: .when() skips only false, null and undefined, so `""` and `0` have to go through Boolean().
+     */
+    function classLiterals(entry: any, conditions: string[] = []): { node: any; condition: string | null }[] {
+      if (entry.type === "Literal") {
+        return typeof entry.value === "string" ? [{ node: entry, condition: conditions.join(" && ") || null }] : [];
+      }
+      const text = (node: any): string => context.sourceCode.getText(node).replace(/\s+/g, " ");
+      if (entry.type === "LogicalExpression" && entry.operator === "&&") {
+        return classLiterals(entry.right, [...conditions, `Boolean(${text(entry.left)})`]);
+      }
       if (entry.type === "ConditionalExpression") {
-        return [...classLiterals(entry.consequent, true), ...classLiterals(entry.alternate, true)];
+        return [
+          ...classLiterals(entry.consequent, [...conditions, `Boolean(${text(entry.test)})`]),
+          ...classLiterals(entry.alternate, [...conditions, `!(${text(entry.test)})`]),
+        ];
       }
       return [];
     }
@@ -120,10 +131,10 @@ const rule: Rule.RuleModule = {
           if (arg.type !== "ArrayExpression") return;
           for (const element of arg.elements) {
             if (!element) continue;
-            for (const { node: literal, conditional } of classLiterals(element)) {
+            for (const { node: literal, condition } of classLiterals(element)) {
               for (const a of analyze(literal.value).flagged) {
-                if (conditional && a.fluentChain !== null) {
-                  context.report({ node: literal, messageId: "conditional", data: { className: a.token, fluentChain: a.fluentChain } });
+                if (condition !== null && a.fluentChain !== null) {
+                  context.report({ node: literal, messageId: "conditional", data: { className: a.token, condition, fluentChain: a.fluentChain } });
                 } else {
                   report(literal, calleeName, a);
                 }

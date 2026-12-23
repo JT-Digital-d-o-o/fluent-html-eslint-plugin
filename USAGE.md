@@ -92,7 +92,6 @@ The `recommended` preset also reports mistakes that no type refuses:
 Raw(`<b>${user.name}</b>`)                  // no-unescaped-data-in-raw: use B(user.name), or escapeHtml()
 Button("Go").addAttribute("onclick", "…")   // no-inline-event-handler: fluent-html throws on it
 Img().setSrc("/logo.png")                   // img-requires-alt: add .setAlt()
-Div("flex gap-4", P("Body"))                // no-class-text-as-child: use .flex().gap("4")
 ```
 
 ### How to Fix

@@ -173,6 +173,30 @@ runSuite("no-unescaped-data-in-raw (with types)", typedTester, noUnescapedDataIn
   ],
 });
 
+// The same file linted without a program: an imported number is reported, an annotated one still is not.
+const untypedTsTester = new RuleTester({
+  parser: require.resolve("@typescript-eslint/parser"),
+  parserOptions: { ecmaVersion: 2020, sourceType: "module" },
+});
+
+runSuite("no-unescaped-data-in-raw (no type information)", untypedTsTester, noUnescapedDataInRaw, {
+  valid: [{ code: "export const V = (total: number) => Raw(`<b>${total}</b>`);" }],
+  invalid: [
+    {
+      code: `${RAW}export const V = (r: Row) => Raw(\`<b>\${r.label}</b>\${r.total}\`);`,
+      errors: [
+        { messageId: "unescaped", data: { value: "r.label" } },
+        { messageId: "unescaped", data: { value: "r.total" } },
+      ],
+    },
+  ],
+});
+
+runSuite("no-unescaped-data-in-raw (the default parser)", untypedTester, noUnescapedDataInRaw, {
+  valid: ["const V = (u) => Raw(`<b>${escapeHtml(u.name)}</b>`);"],
+  invalid: [{ code: "const V = (u) => Raw(`<b>${u.name}</b>`);", errors: [{ messageId: "unescaped", data: { value: "u.name" } }] }],
+});
+
 console.log(`\n${"=".repeat(50)}`);
 console.log("TYPE-AWARE TEST SUMMARY");
 console.log("=".repeat(50));

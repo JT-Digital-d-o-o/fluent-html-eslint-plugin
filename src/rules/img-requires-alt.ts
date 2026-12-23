@@ -35,7 +35,7 @@ const rule: Rule.RuleModule = {
         if (node.callee.type !== "Identifier" || node.callee.name !== "Img") return;
 
         let end = node;
-        while (end.parent.type === "MemberExpression" && end.parent.object === end && end.parent.parent.type === "CallExpression") {
+        while (end.parent.type === "MemberExpression" && end.parent.object === end && end.parent.parent.callee === end.parent) {
           const call = end.parent.parent;
           const method = end.parent.property.name;
           if (method === "setAlt") return;

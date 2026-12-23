@@ -33,7 +33,6 @@ import matchSubsetDefault = require("./rules/match-subset-default");
 import noUnescapedDataInRaw = require("./rules/no-unescaped-data-in-raw");
 import noInlineEventHandler = require("./rules/no-inline-event-handler");
 import imgRequiresAlt = require("./rules/img-requires-alt");
-import noClassTextAsChild = require("./rules/no-class-text-as-child");
 
 const plugin = {
   rules: {
@@ -72,7 +71,6 @@ const plugin = {
     "no-unescaped-data-in-raw": noUnescapedDataInRaw,
     "no-inline-event-handler": noInlineEventHandler,
     "img-requires-alt": imgRequiresAlt,
-    "no-class-text-as-child": noClassTextAsChild,
   },
   configs: {
     recommended: {
@@ -113,8 +111,7 @@ const plugin = {
         "fluent-html/match-subset-default": "error",
         "fluent-html/no-unescaped-data-in-raw": "error",
         "fluent-html/no-inline-event-handler": "error",
-        "fluent-html/img-requires-alt": "error",
-        "fluent-html/no-class-text-as-child": "error",
+        "fluent-html/img-requires-alt": "warn",
       },
     },
   },

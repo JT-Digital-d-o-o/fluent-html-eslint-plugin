@@ -1,10 +1,10 @@
-// Finds the data a string of markup or code is built from: `${user.name}` in a template literal, a `+`, a
-// `.map(…).join("")` or a local const or function that builds one of those. Syntactic, with the checker used
-// only to drop numbers and closed literal unions when the app lints with types.
+// Finds the run-time values a string of markup or code interpolates directly: `${user.name}` in a template literal,
+// a `+`, a `.map(…).join("")`, or a local const or function that builds one of those. Syntactic, with the checker
+// used only to drop numbers and closed literal unions when the app lints with types.
 //
-// Data is a value handed in at run time: a parameter, a member of one, or a local read from a call. A literal, a
-// module const and an import are the app's own text. A call is taken to return what its name says (escaped text,
-// rendered markup), so only string methods that keep the text as it was are looked through.
+// Run-time means a parameter, or a member of a parameter, of an awaited local or of a local computed from those.
+// Any other call is taken to have escaped its result, so silence does not mean the string is safe: .replace(),
+// JSON.stringify(), `+=`, push(), reduce() and imported functions are all out of sight.
 
 import { SourceCode } from "eslint";
 
@@ -14,8 +14,8 @@ export type DataValue = { node: any; text: string; before: string };
 type Options = {
   /** String methods that leave the text dangerous in this context. */
   passThrough: ReadonlySet<string>;
-  /** Last words of a name that say the value is not plain text (`iconSvg`, `project.id`). */
-  notText: ReadonlySet<string>;
+  /** Whether the last word of a name (`svg` in `iconSvg`) says the value is not plain text in that position. */
+  isNotText: (word: string, before: string) => boolean;
 };
 
 const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"]);
@@ -122,6 +122,15 @@ export function createDataFinder(sourceCode: SourceCode, options: Options): (nod
     return parts.every((t) => t.isLiteral?.() || /^(number|bigint|boolean|true|false|null|undefined)$/.test(checker.typeToString(t)));
   }
 
+  /** `ROWS` for the callback in `ROWS.map((row) => …)` or `ForEach(ROWS, (row) => …)`, whose row is data only when it is. */
+  function rowSource(fn: any): any | null {
+    const call = fn.parent;
+    if (call?.type !== "CallExpression" || !call.arguments.includes(fn)) return null;
+    const callee = unwrap(call.callee);
+    if (callee.type === "MemberExpression") return callee.object;
+    return callee.type === "Identifier" && CONTROL_FLOW.has(callee.name) ? call.arguments[0] : null;
+  }
+
   /** Whether the value comes in at run time. */
   function isData(node: any, depth = 0): boolean {
     const n = unwrap(node);
@@ -136,19 +145,11 @@ export function createDataFinder(sourceCode: SourceCode, options: Options): (nod
     if (n.type !== "Identifier") return false;
     const def = resolve(n);
     if (def?.type === "Parameter") {
-      // The row of `ROWS.map((row) => …)` is data only when ROWS is.
-      const call = def.node.parent;
-      if (call?.type === "CallExpression" && call.arguments.includes(def.node)) {
-        const callee = unwrap(call.callee);
-        const first = def.node.params[0];
-        const isRow = first && first.range[0] <= def.name.range[0] && def.name.range[1] <= first.range[1];
-        if (!isRow) return false;
-        if (callee.type === "MemberExpression") return isData(callee.object, depth + 1);
-        if (callee.type === "Identifier" && CONTROL_FLOW.has(callee.name)) {
-          return isData(call.arguments[0], depth + 1);
-        }
-      }
-      return true;
+      const source = rowSource(def.node);
+      if (source === null) return true;
+      const first = def.node.params[0];
+      const isRow = first.range[0] <= def.name.range[0] && def.name.range[1] <= first.range[1];
+      return isRow && isData(source, depth + 1);
     }
     if (def?.type === "Variable" && def.node.init) return isData(def.node.init, depth + 1);
     if (def?.type === "Variable") {
@@ -202,12 +203,23 @@ export function createDataFinder(sourceCode: SourceCode, options: Options): (nod
     const found = new Map<any, DataValue>();
     const seen = new Set<any>();
 
+    /** What the caller handed a helper of this file, which may be markup or escaped already: `li(escapeHtml(name))`. */
+    function isHelperArgument(node: any): boolean {
+      const n = unwrap(node);
+      if (n?.type === "CallExpression" && n.callee.type === "MemberExpression") return isHelperArgument(n.callee.object);
+      const def = n?.type === "Identifier" ? resolve(n) : null;
+      if (def?.type !== "Parameter" || !def.node.params.some((p: any) => (p.left ?? p) === def.name)) return false;
+      if (seen.has(def.node)) return true;
+      const source = rowSource(def.node);
+      return source !== null && isHelperArgument(source);
+    }
+
     // `site` is the expression that sits in the longer string, or null while the value is passed whole: a whole
     // value is the caller's own markup or code, and nothing here can tell it from data.
     function leaf(n: any, before: string, site: any): void {
       const name = n.type === "MemberExpression" ? propertyName(n) : n.name;
-      if (site === null || found.has(site) || name === null || options.notText.has(lastWord(name))) return;
-      if (!isData(n) || isClosed(n)) return;
+      if (site === null || found.has(site) || name === null || options.isNotText(lastWord(name), before)) return;
+      if (!isData(n) || isClosed(n) || isHelperArgument(n)) return;
       found.set(site, { node: site, text: sourceCode.getText(site), before });
     }
 
@@ -249,7 +261,7 @@ export function createDataFinder(sourceCode: SourceCode, options: Options): (nod
           const def = resolve(n);
           const init = def?.type === "Variable" && def.node.id.type === "Identifier" ? def.node.init : null;
           if (!init) return leaf(n, before, site);
-          if (options.notText.has(lastWord(n.name)) && !buildsText(init)) return;
+          if (options.isNotText(lastWord(n.name), before) && !buildsText(init)) return;
           visit(init, before, site, depth + 1);
           return;
         }

@@ -2253,6 +2253,7 @@ runTsSuite("no-unescaped-data-in-raw", noUnescapedDataInRaw, {
     // Named as markup, a class or an id
     "const V = (p) => Raw(`<span class=\"${p.className}\">${p.iconSvg}</span>`);",
     "const V = (p) => Raw(`<svg><path d=\"${p.path}\"/></svg>`);",
+    "const V = (p) => Raw(`<div data-body=\"${p.bodyHtml}\"></div>`);",
     "const V = (row) => Raw(`<tr id=\"row-${row.id}\"></tr>`);",
     // Numbers: by annotation, by arithmetic, by name, by index
     "type P = { total: number; kind: 'a' | 'b' }; const V = (p: P) => Raw(`<b class=\"${p.kind}\">${p.total}</b>`);",
@@ -2261,6 +2262,17 @@ runTsSuite("no-unescaped-data-in-raw", noUnescapedDataInRaw, {
     "const V = (p) => Raw(`<b>${p.rows.length}</b>`);",
     "const V = (points) => Raw(points.map((p) => `<circle cx=\"${p.x}\" cy=\"${p.y}\"/>`).join(''));",
     "const V = (rows) => Raw(rows.map((_, i) => `<i>${i}</i>`).join(''));",
+    // What a helper of the file is handed may be rendered or escaped already
+    "const wrap = (inner) => `<div>${inner}</div>`; const V = (u) => Raw(wrap(render(B(u.name))));",
+    "function li(text) { return `<li>${text}</li>`; } const V = (u) => Raw(li(escapeHtml(u.name)));",
+    "const ul = (items) => `<ul>${items.filter(Boolean).map((i) => `<li>${i}</li>`).join('')}</ul>`; const V = (u) => Raw(ul(u.tags.map(escapeHtml)));",
+    "const li = (text = '') => { const t = text.trim(); return `<li>${t}</li>`; }; const V = (u) => Raw(li(escapeHtml(u.name)));",
+    // Out of sight, as the README says: no report is not a promise
+    "const V = (u) => Raw(`<b>${u.name.replace('a', 'b')}</b>`);",
+    "const V = (u) => Raw(`<script>const u = ${JSON.stringify(u)}</script>`);",
+    "const V = (u) => { let out = '<b>'; out += u.name; return Raw(out); };",
+    "import { row } from './rows'; const V = (u) => Raw(`<ul>${row(u)}</ul>`);",
+    "const V = () => { const user = currentUser(); return Raw(`<b>${user.name}</b>`); };",
     // CSS has no escape to point at
     "const V = (p) => Raw(`<style>.a { color: ${p.color} }</style>`);",
     // Not the library's Raw
@@ -2293,6 +2305,23 @@ runTsSuite("no-unescaped-data-in-raw", noUnescapedDataInRaw, {
     { code: "const V = (u) => Raw(`<a href=\"${u.website}\">Site</a>`);", errors: [inRaw("u.website", "url")] },
     { code: "const V = (u) => Raw(`<script>greet('${u.name}')</script>`);", errors: [inRaw("u.name", "code")] },
     { code: "const V = (u) => Raw(`<button onclick=\"greet('${u.name}')\">Hi</button>`);", errors: [inRaw("u.name", "code")] },
+    { code: "const V = (u) => Raw(`<button hx-on:click=\"greet('${u.name}')\">Hi</button>`);", errors: [inRaw("u.name", "code")] },
+    // The attributes of a script or style tag are attributes
+    { code: "const V = (p) => Raw(`<script nonce=\"${p.nonce}\">go()</script>`);", errors: [inRaw("p.nonce")] },
+    { code: "const V = (p) => Raw(`<script src=\"${p.bundle}\"></script>`);", errors: [inRaw("p.bundle", "url")] },
+    { code: "const V = (p) => Raw(`<style nonce=\"${p.nonce}\"></style>`);", errors: [inRaw("p.nonce")] },
+    { code: "const V = (p) => Raw(`<use xlink:href=\"${p.sprite}\"/>`);", errors: [inRaw("p.sprite", "url")] },
+    { code: "const V = (u) => Raw(`<a href=\"/users/${u.slug}\">x</a>`);", errors: [inRaw("u.slug")] },
+    { code: "const V = (u) => Raw(`<a href=${u.website}>Site</a>`);", errors: [inRaw("u.website", "unquoted")] },
+    { code: "const V = (u) => Raw(`<b title=${u.name}>x</b>`);", errors: [inRaw("u.name", "unquoted")] },
+    { code: "const V = (u) => Raw(`<iframe srcdoc=\"<p>${u.bio}</p>\"></iframe>`);", errors: [inRaw("u.bio", "srcdoc")] },
+    { code: "const V = (u) => Raw(`<p title='a > b'>it's ${u.name}</p>`);", errors: [inRaw("u.name")] },
+    // Names that say markup or an id only inside a tag
+    { code: "const V = (row) => Raw(`<td>${row.id}</td><td>${row.path}</td>`);", errors: [inRaw("row.id"), inRaw("row.path")] },
+    { code: "const V = (c) => Raw(`<strong>${c.html}</strong>`);", errors: [inRaw("c.html")] },
+    // A helper's own members, destructured or not, are data
+    { code: "const li = ({ name }) => `<li>${name}</li>`; const V = (u) => Raw(li(u));", errors: [inRaw("name")] },
+    { code: "const ul = (rows) => rows.map((r) => `<li>${r.name}</li>`).join(''); const V = (u) => Raw(ul(u.rows));", errors: [inRaw("r.name")] },
     { code: "const V = (u) => Raw(`<script>go()</script><b>${u.name}</b>`);", errors: [inRaw("u.name")] },
   ],
 });
@@ -2353,6 +2382,7 @@ runSuite("img-requires-alt", imgRequiresAlt, {
     'Div(Img().setSrc("/a.png").when(user.name, (t) => t.setAlt(user.name)))',
     'Div(Img().setSrc("/a.png").apply(avatar))',
     // The alt can come later
+    'let img; img = Img().setSrc(src); img.setAlt(alt)',
     'const img = Img().setSrc(src); if (lazy) img.setLoading("lazy"); img.setAlt(alt)',
     'canvas.Img()',
   ],
@@ -2360,43 +2390,11 @@ runSuite("img-requires-alt", imgRequiresAlt, {
     // The Strict Tags mistake
     { code: 'render(Img().setSrc("/logo.png"))', errors: missingAlt },
     { code: 'Div(Img())', errors: missingAlt },
+    { code: 'f(Img().when)', errors: missingAlt },
     { code: 'IfThen(user.avatar, (src) => Img().setSrc(src).rounded("full"))', errors: missingAlt },
     { code: 'function Logo() { return Img().setSrc("/logo.svg").setWidth(120) }', errors: missingAlt },
     { code: 'Div(Img().setSrc("/a.png").when(big, (t) => t.w("full")))', errors: missingAlt },
     { code: 'A(Img().setSrc("/a.png")).setAlt("no such setter")', errors: missingAlt },
-  ],
-});
-
-// ------------------------------------
-// no-class-text-as-child
-// ------------------------------------
-
-const noClassTextAsChild = require("../dist/rules/no-class-text-as-child");
-
-runSuite("no-class-text-as-child", noClassTextAsChild, {
-  valid: [
-    'Div(P("Body")).flex().gap("4")',
-    'Div("Up to 4 seats", P("Body"))',
-    'P("table block", Span("x"))',
-    'P("flex-1", Span("x"))',
-    'Div("flex gap-4 and more", P("Body"))',
-    // Class names shown on purpose
-    'Code("flex gap-4", Br())',
-    'Span("text-5xl font-bold bg-gradient-to-r")',
-    'Card("flex gap-4", P("Body"))',
-    'Div(classes, P("Body"))',
-  ],
-  invalid: [
-    // The Strict Tags mistake
-    {
-      code: 'Div("flex gap-4", P("Body"))',
-      errors: [{ messageId: "classText", data: { text: "flex gap-4", chain: '.flex().gap("4")' } }],
-    },
-    {
-      code: 'Button("px-4 hover:bg-primary", "Save")',
-      errors: [{ messageId: "classText", data: { text: "px-4 hover:bg-primary", chain: '.px("4").hover({ bg: "primary" })' } }],
-    },
-    { code: 'Div("flex place-items-center", P("Body"))', errors: [{ messageId: "classTextNoChain" }] },
   ],
 });
 
@@ -2414,13 +2412,20 @@ runSuite("no-tailwind-in-raw-class (conditional setClasses entries, the class at
   invalid: [
     {
       code: 'Div().setClasses([active && "bg-primary"])',
-      errors: [{ messageId: "conditional", data: { className: "bg-primary", fluentChain: '.bg("primary")' } }],
+      errors: [{ messageId: "conditional", data: { className: "bg-primary", condition: "Boolean(active)", fluentChain: '.bg("primary")' } }],
     },
     {
       code: 'Div().setClasses(["js-tab", active ? "font-bold" : "text-dim"])',
       errors: [
-        { messageId: "conditional", data: { className: "font-bold", fluentChain: '.font("bold")' } },
-        { messageId: "conditional", data: { className: "text-dim", fluentChain: '.text("dim")' } },
+        { messageId: "conditional", data: { className: "font-bold", condition: "Boolean(active)", fluentChain: '.font("bold")' } },
+        { messageId: "conditional", data: { className: "text-dim", condition: "!(active)", fluentChain: '.text("dim")' } },
+      ],
+    },
+    {
+      code: 'Div().setClasses([a > 0 && (b ? "p-4" : "p-2")])',
+      errors: [
+        { messageId: "conditional", data: { className: "p-4", condition: "Boolean(a > 0) && Boolean(b)", fluentChain: '.p("4")' } },
+        { messageId: "conditional", data: { className: "p-2", condition: "Boolean(a > 0) && !(b)", fluentChain: '.p("2")' } },
       ],
     },
     {

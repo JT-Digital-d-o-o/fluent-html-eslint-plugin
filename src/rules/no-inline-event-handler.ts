@@ -47,7 +47,7 @@ const rule: Rule.RuleModule = {
           return;
         }
         if (!HX_ON_ATTRIBUTE.test(attr) || !code || code.type === "Literal") return;
-        find ??= createDataFinder(context.sourceCode, { passThrough: PASS_THROUGH, notText: NOT_TEXT });
+        find ??= createDataFinder(context.sourceCode, { passThrough: PASS_THROUGH, isNotText: (word) => NOT_TEXT.has(word) });
         for (const { node: value, text } of find(code)) {
           context.report({
             node: value,

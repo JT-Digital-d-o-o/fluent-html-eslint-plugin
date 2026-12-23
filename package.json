@@ -16,7 +16,7 @@
     "gen:vocab": "node scripts/gen-vocab.mjs",
     "build": "tsc",
     "prepare": "npm run build",
-    "test": "node test/rule.test.js && node test/type-aware.test.js && node test/derivation.test.js && node test/vocab-drift.mjs",
+    "test": "node test/rule.test.js && node test/type-aware.test.js && node test/follow-message.test.js && node test/derivation.test.js && node test/vocab-drift.mjs",
     "prepublishOnly": "npm run build"
   },
   "repository": {

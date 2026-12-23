@@ -128,10 +128,9 @@ All rules are included in the `recommended` preset at the severity shown. 🔧 =
 | `no-dynamic-typed-styling-arg` | error | **(v4.1)** Non-literal argument into any of the 159 *typed* styling methods (`.bg(color)`, `.w("px", width)`, ternaries included) — the safelist extractor fails the css build on it; inline the literal or add the token to `staticManifest` |
 | `match-subset-default` | error | **(v4.1)** Type-aware: `Match`/`whenMatch` over a finite literal union or enum carrying a default that hides a strict subset — missing members reported by name (numeric enums by member name); a default over full coverage is unreachable. No-ops without type-aware parser services |
 | `prefer-match` 💡 | warn | **(v4.1)** 2+ sibling `IfThen` calls (or chained `.when` links) dispatching on one discriminant — suggests merging into `Match(x, "prop", {…})` / `.whenMatch(x, {…})` |
-| `no-unescaped-data-in-raw` | error | **(v4.3)** A run-time value interpolated into `Raw()` markup without `escapeHtml()` |
+| `no-unescaped-data-in-raw` | error | **(v4.3)** A run-time value interpolated directly into `Raw()` markup without `escapeHtml()`. Direct interpolation only: no report does not mean the markup is safe |
 | `no-inline-event-handler` | error | **(v4.3)** `on*` attributes (fluent-html throws on them), and a run-time value written into the code of an `hx-on` handler |
-| `img-requires-alt` | error | **(v4.3)** `Img()` with no alt text; `.setAlt("")` for a decorative image |
-| `no-class-text-as-child` | error | **(v4.3)** Tailwind class text passed as a child, `Div("flex gap-4", …)`, where it renders as text |
+| `img-requires-alt` | warn | **(v4.3)** `Img()` with no alt text; `.setAlt("")` for a decorative image |
 | `no-known-modifiers-in-setclass` 🔧 | — | **Deprecated** — superseded by `no-tailwind-in-raw-class`; no longer in the recommended preset |
 | `no-unnecessary-spaces-in-setclass` 🔧 | warn | Extra whitespace in a class string |
 | `no-duplicate-classes-in-setclass` 🔧 | warn | A class repeated in the same `.setClass()` |
@@ -197,12 +196,12 @@ Button("Pick").setDataAttrs({ name: user.name }).addAttribute("hx-on:click", "pi
 Img().setSrc(photo.src)                          // ❌ no alt text
 Img().setSrc(photo.src).setAlt(photo.caption)    // ✅
 Img().setSrc("/divider.svg").setAlt("")          // ✅ decoration
-
-Div("flex gap-4", P("Body"))                     // ❌ "flex gap-4" shows on the page
-Div(P("Body")).flex().gap("4")                   // ✅
 ```
 
-- **`no-unescaped-data-in-raw`**: a run-time value is a parameter, a member of one, or a local read from a call. Literals, module consts and imports are the app's own text, and the result of any other call counts as escaped. Not reported: a value passed whole (`Raw(article.html)`), a value named as markup, a class or an id (`iconSvg`, `className`, `row.id`), a number, and anything inside `<style>`. Markup built in another file is out of its sight. With type information, numbers and closed literal unions from imported types drop out too.
+- **`no-unescaped-data-in-raw`** catches direct interpolation only, and **no report does not mean the markup is safe**. A run-time value here is a parameter, a member of one, or a member of an awaited local or of a local computed from those.
+  - **Not seen:** a value behind `.replace()` or any other call, which counts as escaped; `JSON.stringify()` inside a `<script>`; a string built with `+=`; an array filled with `push()` and joined later, or a `reduce()`; a value or markup from an imported function; a local read from a plain call (`const user = currentUser()`), or an awaited value used whole (`const name = await getName()`); a value handed bare to a helper of the same file (`wrap(user.name)`), since the caller may have rendered or escaped it.
+  - **Skipped on purpose:** a value passed whole (`Raw(article.html)`), anything inside `<style>`, a number, and a value named as markup, a class or a size (`iconSvg`, `className`, `box.width`). Inside a tag, names ending in `html`, `path`, `script` or `id` are skipped too.
+  - **With type information**, numbers and closed literal unions from imported types drop out. Without it an imported number is reported.
 - **`no-inline-event-handler`**: a static `hx-on` handler and a handler a component takes from its caller are not reported.
 - **`img-requires-alt`**: an image held in a variable is skipped, since the alt may be set on it later.
 
