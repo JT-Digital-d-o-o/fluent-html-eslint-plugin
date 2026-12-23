@@ -13,6 +13,7 @@ The plugin half of the fluent-html v8.2.0 review run. Plugin 4.2.0 comes first: 
 
 ## Next Up
 
+- on main, unreleased (2026-12-23, `08a47f1`): `no-unescaped-data-in-raw`, `no-inline-event-handler`, `img-requires-alt`, and two rules extended; they ship with the next minor, 4.3.0. Left: `no-inline-event-handler` still skips names ending in `id` or `length`; the url message does not cover a URL string also used outside `Raw()`
 - plugin 4.2.0 (fix contract, per-shape dynamic-arg messages, `preferBrandedSetter`): the template 3.8.0 lock bump and the guidelines G1 deletions wait on it
 - plugin 4.3.0 (`prefer-if-not-empty`, `prefer-size`, fix-contract re-sweep): waits on fluent-html 8.2.0, because both rules read its new surface
 - fix-contract re-sweeps, each waiting on a fluent-html devDependency move (8.1.1 unless 4.2.0 already swept it, then 9.0.0): `node scripts/gen-fix-contract.mjs --check` fails until each lands
