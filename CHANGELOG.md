@@ -8,6 +8,8 @@ Three new rules, none autofixed, and two existing rules that see more. The exist
 
 **Upgrading:**
 
+- **fluent-html 8.3.0 comes with it**, and an app that commits the behaviors asset has to rebuild it (`npm run behaviors:build` in template apps), or it does not boot.
+- **A config that lists its rules itself** has to add the three new ones.
 - `no-unescaped-data-in-raw` and `no-inline-event-handler` are errors in `recommended`, and so is `no-tailwind-in-raw-class`, which now also reads conditional `setClasses` entries and the `class` attribute: an app that lints with `recommended` can fail on new findings. `img-requires-alt` and `no-fluent-equivalent-in-setstyle`, which now reads `.addStyle()`, are warnings.
 - **Disable comments for right code can go.** `anchor-requires-cursor-pointer`, `prefer-form-for`, `prefer-set-method` and `prefer-htmx-api` report less (below). ESLint 9 and newer warns about a disable comment that hides nothing, so with `--max-warnings=0` the comments have to go; `eslint --fix` removes them.
 - **`eslint --fix` writes other code than 4.2.0** for `.setClass()` with a class to keep, border sides, rounded corners, negatives and gradient angles (below).
@@ -34,7 +36,7 @@ Three new rules, none autofixed, and two existing rules that see more. The exist
 
 ### 🐛 Fixed
 
-- **The autofix of `.setClass()` loses no class.** `Div().setClass("js-card p-4")` became `Div().p("4").setClass("js-card")`, where `.setClass()` drops the `p-4` again. It is now `Div().setClass("js-card").p("4")`. Where the element may already have classes (an earlier `.m("2")` or `.nav()`, a variable, your own component), the finding stays and there is no fix: `.setClass()` drops those classes and the typed calls would keep them. **Look for this in code that 4.2.0 or older fixed:** a `.setClass("…")` right after typed calls. `no-setclass-after-fluent-modifier` reports it.
+- **The autofix of `.setClass()` loses no class.** `Div().setClass("js-card p-4")` became `Div().p("4").setClass("js-card")`, where `.setClass()` drops the `p-4` again. It is now `Div().setClass("js-card").p("4")`. Where the element may already have classes (an earlier `.m("2")` or `.nav()`, a variable, your own component), the finding stays and there is no fix: `.setClass()` drops those classes and the typed calls would keep them. **Look for this in code that 4.2.0 or older fixed:** a `.setClass("…")` right after typed calls. `no-setclass-after-fluent-modifier` reports it, except where only variants stand before it: search for `.setClass(` after `.hover({…})`, `.md({…})` or `.variant(…)`.
 - **Classes of a utility with no fluent method are no longer rewritten** into a call that does not compile: `justify-items-center`, `border-spacing-2`, `outline-2`, `ring-offset-2`, `scale-x-50`, `scroll-mt-4`, `text-ellipsis` and others. They are still reported, and the message sends them to `.cssProp()`.
 - **`no-ternary-in-view-builder` advised `t.children(…)`, which does not exist.** It now names `IfThenElse(condition, () => …, () => …)`, or `IfThen(…)` where one side is empty. These count only `false`, `null` and `undefined` as false, so a condition that can be `""`, `0` or `NaN` becomes `(condition) || null`.
 - **`no-conditional-in-setclass` advised `t.addClass(…)`**, which another rule refuses. It now names `.when(Boolean(condition), (t) => t.bg("…"))` and `.setClasses([…])`.
