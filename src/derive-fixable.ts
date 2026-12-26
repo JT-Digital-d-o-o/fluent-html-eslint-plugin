@@ -61,14 +61,40 @@ const PREFERRED_EXACTS: Readonly<Record<string, { methodName: string; fixedValue
 const RESIDUE_PREFIX_OWNERS: Readonly<Record<string, string | null>> = {
   "px-": "px", "py-": "py", "pt-": "pt", "pb-": "pb", "pl-": "pl", "pr-": "pr",
   "mx-": "mx", "my-": "my", "mt-": "mt", "mb-": "mb", "ml-": "ml", "mr-": "mr",
+  // The method takes its keywords and nothing else; what remains is another utility (`outline-2`, `justify-self-end`)
+  "outline-": null, "justify-": null, "scroll-": null, "table-": null, "transform-": null,
 };
+
+const BORDER_SIDES = ["t", "b", "l", "r", "x", "y"];
+const ROUNDED_CORNERS = ["t", "r", "b", "l", "tl", "tr", "br", "bl", "s", "e", "ss", "se", "es", "ee"];
+
+/** Utilities with no fluent method that a shorter prefix would claim: `border-spacing-2` is not a `.border()`. */
+const NO_METHOD = new RegExp(
+  "^(?:" +
+    [
+      "border-(?:spacing|collapse|separate|s|e|bs|be)",
+      "divide-(?:solid|dashed|dotted|double|none)",
+      "(?:divide|space)-[xy]-reverse",
+      "ring-(?:offset|inset)",
+      "inset-(?:bs|be)",
+      "(?:scale|rotate)-(?:[xyz]|none|3d)",
+      "scroll-p(?:s|e|bs|be)",
+      "perspective-origin",
+      "font-(?:stretch|features)",
+      "text-(?:ellipsis|clip|start|end)",
+      "list-(?:image|item)",
+      "bg-none",
+      "accent-auto",
+    ].join("|") +
+    ")(?:-|$)",
+);
 
 /** Exact patterns the derivation cannot see (custom rows, width-vs-color carve-outs). */
 const RESIDUE_EXACTS: readonly FixablePattern[] = [
   // border (custom row): bare, widths, sides
   { pattern: "border", methodName: "border", exactMatch: true },
   ...["0", "2", "4", "8"].map((v) => ({ pattern: `border-${v}`, methodName: "border", exactMatch: true, fixedValue: v })),
-  ...["t", "b", "l", "r", "x", "y"].map((v) => ({ pattern: `border-${v}`, methodName: "border", exactMatch: true, fixedValue: v })),
+  ...BORDER_SIDES.map((v) => ({ pattern: `border-${v}`, methodName: "border", exactMatch: true, fixedValue: v })),
   // rounded (custom row): bare (sizes/corners flow through the prefix residue)
   { pattern: "rounded", methodName: "rounded", exactMatch: true },
   // widths on the merged width|color prefixes (typeRef arms — not literals rows)
@@ -99,7 +125,9 @@ const RESIDUE_EXACTS: readonly FixablePattern[] = [
 const RESIDUE_PREFIXES: readonly FixablePattern[] = [
   // border (custom row): colors + custom color tokens after the exact carve-outs
   { pattern: "border-", methodName: "border" },
+  ...BORDER_SIDES.map((side) => ({ pattern: `border-${side}-`, methodName: "border", direction: side })),
   { pattern: "rounded-", methodName: "rounded" },
+  ...ROUNDED_CORNERS.map((corner) => ({ pattern: `rounded-${corner}-`, methodName: "rounded", direction: corner })),
   { pattern: "from-", methodName: "from" },
   { pattern: "via-", methodName: "via" },
   { pattern: "to-", methodName: "to" },
@@ -107,8 +135,11 @@ const RESIDUE_PREFIXES: readonly FixablePattern[] = [
   // remains under bg-linear- is an angle. bg-gradient- is the v3 spelling.
   { pattern: "bg-linear-", methodName: "bgLinear" },
   { pattern: "bg-gradient-", methodName: "bgLinear" },
+  { pattern: "bg-radial-", methodName: "bgRadial" },
+  { pattern: "bg-conic-", methodName: "bgConic" },
   { pattern: "translate-x-", methodName: "translate", direction: "x" },
   { pattern: "translate-y-", methodName: "translate", direction: "y" },
+  { pattern: "translate-z-", methodName: "translate", direction: "z" },
   { pattern: "rotate-", methodName: "rotate" },
   { pattern: "col-start-", methodName: "colStart" },
   { pattern: "col-end-", methodName: "colEnd" },
@@ -284,6 +315,21 @@ export function getFixableTables(): { patterns: readonly FixablePattern[]; modif
   }
   cached = { patterns, modifierMap };
   return cached;
+}
+
+/** The pattern a class maps to, or null when fluent-html has no method for it. */
+export function findPattern(className: string): FixablePattern | null {
+  if (NO_METHOD.test(className)) return null;
+  return getFixableTables().patterns.find((p) => (p.exactMatch ? className === p.pattern : className.startsWith(p.pattern))) ?? null;
+}
+
+/** The argument text a matched class puts into its method call: `"2"`, `"t", "2"`, `45`, or nothing. */
+export function argumentText(pattern: FixablePattern, className: string): string {
+  const value = pattern.exactMatch ? pattern.fixedValue : className.slice(pattern.pattern.length);
+  if (value === undefined) return "";
+  // Gradient angles are typed as numbers
+  const text = /^bg(?:Linear|Conic)$/.test(pattern.methodName) && /^\d+$/.test(value) ? value : `"${value}"`;
+  return pattern.direction ? `"${pattern.direction}", ${text}` : text;
 }
 
 // ── Object-variant tables (llm-styling/object-variants) ─────────────

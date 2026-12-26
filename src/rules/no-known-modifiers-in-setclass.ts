@@ -1,5 +1,5 @@
 import { Rule } from "eslint";
-import { FixablePattern, getFixableTables } from "../derive-fixable";
+import { argumentText, FixablePattern, findPattern, getFixableTables } from "../derive-fixable";
 
 // FIXABLE_PATTERNS + MODIFIER_MAP are derived from fluent-html/class-vocab at
 // rule-load (see ../derive-fixable) — the ~780-line hand table lived here and
@@ -12,33 +12,8 @@ interface MatchResult {
 }
 
 function matchClass(className: string): MatchResult | null {
-  for (const pattern of getFixableTables().patterns) {
-    if (pattern.exactMatch) {
-      if (className === pattern.pattern) {
-        let methodCall: string;
-        if (pattern.direction && pattern.fixedValue) {
-          methodCall = `.${pattern.methodName}("${pattern.direction}", "${pattern.fixedValue}")`;
-        } else if (pattern.fixedValue) {
-          methodCall = `.${pattern.methodName}("${pattern.fixedValue}")`;
-        } else {
-          methodCall = `.${pattern.methodName}()`;
-        }
-        return { pattern, className, methodCall };
-      }
-    } else {
-      if (className.startsWith(pattern.pattern)) {
-        const value = className.slice(pattern.pattern.length);
-        let methodCall: string;
-        if (pattern.direction) {
-          methodCall = `.${pattern.methodName}("${pattern.direction}", "${value}")`;
-        } else {
-          methodCall = `.${pattern.methodName}("${value}")`;
-        }
-        return { pattern, className, methodCall };
-      }
-    }
-  }
-  return null;
+  const pattern = findPattern(className);
+  return pattern && { pattern, className, methodCall: `.${pattern.methodName}(${argumentText(pattern, className)})` };
 }
 
 function checkClassForKnownModifiers(className: string): Array<{ className: string; method: string }> {

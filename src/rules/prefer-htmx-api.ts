@@ -1,4 +1,5 @@
 import { Rule } from "eslint";
+import { chainLinks, chainRoot } from "../chain";
 
 // All hx-* attributes that have dedicated options in the HTMX API
 const HX_ATTRIBUTES = new Set([
@@ -28,6 +29,17 @@ const HX_ATTRIBUTES = new Set([
   "hx-config",
 ]);
 
+// These two also work on an element that makes no request, where setHtmx() cannot set them: it needs an endpoint.
+const WITHOUT_REQUEST = new Set(["hx-preserve", "hx-boost"]);
+const REQUEST_ATTRIBUTE = /^hx-(?:get|post|put|patch|delete)$/;
+const REQUEST_METHODS = new Set(["setHtmx", "hxGet", "hxPost"]);
+
+function makesRequest(node: any): boolean {
+  return chainLinks(chainRoot(node)).some(
+    ({ name, call }) => REQUEST_METHODS.has(name) || (name === "addAttribute" && REQUEST_ATTRIBUTE.test(call.arguments[0]?.value)),
+  );
+}
+
 const rule: Rule.RuleModule = {
   meta: {
     type: "suggestion",
@@ -40,6 +52,8 @@ const rule: Rule.RuleModule = {
     messages: {
       preferHtmxApi:
         'Use the HTMX API (hxGet, hxPost, setHtmx) instead of .addAttribute("{{attr}}", ...). The HTMX API provides type safety and consolidates hx-* attributes into a single options object.',
+      preferPartial:
+        'Use Partial(ids.region, view) instead of .addAttribute("hx-swap-oob", ...): it updates that region beside the main answer, and the id is checked.',
     },
     schema: [],
   },
@@ -62,9 +76,11 @@ const rule: Rule.RuleModule = {
         const attrName = attrArg.value;
         if (!HX_ATTRIBUTES.has(attrName)) return;
 
+        if (WITHOUT_REQUEST.has(attrName) && !makesRequest(node)) return;
+
         context.report({
           node,
-          messageId: "preferHtmxApi",
+          messageId: attrName === "hx-swap-oob" ? "preferPartial" : "preferHtmxApi",
           data: { attr: attrName },
         });
       },

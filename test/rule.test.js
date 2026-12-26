@@ -595,6 +595,13 @@ runSuite("prefer-set-method", preferSetMethod, {
     // boolean attributes are NOT handled here (no dedicated setters in v6) — see prefer-toggle
     { code: `Button().addAttribute("disabled", "")` },
     { code: `Input().addAttribute("checked", "checked")` },
+    // The element has no such setter
+    { code: `Video().addAttribute("loading", "lazy")` },
+    { code: `function Clip() { const video = Video().setPreload("none"); return video.addAttribute("loading", "lazy"); }` },
+    { code: `Li().addAttribute("value", "3")` },
+    { code: `Svg().addAttribute("stroke-linecap", "round")` },
+    // setAria() does not type it
+    { code: `Div().addAttribute("aria-braillelabel", "x")` },
   ],
   invalid: [
     // type
@@ -649,9 +656,58 @@ runSuite("prefer-set-method", preferSetMethod, {
     },
     // href
     {
-      code: `A("Link").addAttribute("href", "/page")`,
-      output: `A("Link").setHref("/page")`,
+      code: `Link().addAttribute("href", "/page")`,
+      output: `Link().setHref("/page")`,
       errors: [{ messageId: "preferSetMethod" }],
+    },
+    {
+      code: `A("Link").addAttribute("href", "https://example.com")`,
+      output: `A("Link").setHref("https://example.com")`,
+      errors: [{ messageId: "preferSetMethod" }],
+    },
+    // A().setHref() refuses a plain string
+    ...['"/page"', 'url'].map((href) => ({
+      code: `A("Link").addAttribute("href", ${href})`,
+      output: null,
+      errors: [{ messageId: "preferTypedSetter" }],
+    })),
+    // An element that has the setter, also through a const
+    {
+      code: `const photo = Img().setAlt(""); photo.addAttribute("loading", "lazy")`,
+      output: `const photo = Img().setAlt(""); photo.setLoading("lazy")`,
+      errors: [{ messageId: "preferSetMethod" }],
+    },
+    // Unknown element
+    {
+      code: `frame.addAttribute("loading", "lazy")`,
+      output: `frame.setLoading("lazy")`,
+      errors: [{ messageId: "preferSetMethod" }],
+    },
+    // Setters that take a number
+    {
+      code: `Textarea().addAttribute("rows", "3")`,
+      output: `Textarea().setRows(3)`,
+      errors: [{ messageId: "preferSetMethod", data: { method: "setRows", attr: "rows", value: "3", source: '"3"' } }],
+    },
+    {
+      code: `t.addAttribute("maxlength", String(limit))`,
+      output: `t.setMaxlength(limit)`,
+      errors: [{ messageId: "preferSetMethod" }],
+    },
+    {
+      code: `Progress().addAttribute("max", "10")`,
+      output: `Progress().setMax(10)`,
+      errors: [{ messageId: "preferSetMethod" }],
+    },
+    {
+      code: `Input("range").addAttribute("max", "10")`,
+      output: `Input("range").setMax("10")`,
+      errors: [{ messageId: "preferSetMethod" }],
+    },
+    {
+      code: `Iframe().addAttribute("allow", "fullscreen")`,
+      output: null,
+      errors: [{ messageId: "preferTypedSetter" }],
     },
     // name
     {
@@ -757,8 +813,9 @@ runSuite("no-ternary-in-view-builder", noTernaryInViewBuilder, {
   valid: [
     // No ternary — plain children
     { code: `Div(H1("Title"), P("Body"))` },
-    // .when() pattern — correct
-    { code: `Div().when(isAdmin, t => t.children(AdminPanel()))` },
+    // IfThenElse / IfThen — correct
+    { code: `Div(IfThenElse(isAdmin, () => Nav("admin"), () => Span("guest")))` },
+    { code: `Div(IfThen(isAdmin, () => Nav("admin")))` },
     // Ternary outside a view builder — not our concern
     { code: `const x = cond ? "a" : "b"` },
     // Non-element function with ternary — fine
@@ -780,50 +837,59 @@ runSuite("no-ternary-in-view-builder", noTernaryInViewBuilder, {
     // Direct ternary with known view elements
     {
       code: `Div(isLoggedIn ? Span("Yes") : P("No"))`,
-      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Div" } }],
+      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Div", advice: "IfThenElse(condition, () => …, () => …)" } }],
     },
     // Ternary with one side being a known view element, other null
     {
       code: `Div(Header(), isAdmin ? Nav("admin") : null, Footer())`,
-      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Div" } }],
+      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Div", advice: "IfThen(condition, () => …)" } }],
     },
     // Ternary inside array children
     {
       code: `Div([Header(), isAdmin ? Nav("admin") : null])`,
-      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Div" } }],
+      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Div", advice: "IfThen(condition, () => …)" } }],
+    },
+    // The empty side comes first, or is "" or undefined
+    {
+      code: `Div(isGuest ? null : Nav("admin"), isAdmin ? Nav("admin") : "", isAdmin ? Nav("admin") : undefined)`,
+      errors: [
+        { messageId: "noTernaryInViewBuilder", data: { name: "Div", advice: "IfThen(!(condition), () => …)" } },
+        { messageId: "noTernaryInViewBuilder", data: { name: "Div", advice: "IfThen(condition, () => …)" } },
+        { messageId: "noTernaryInViewBuilder", data: { name: "Div", advice: "IfThen(condition, () => …)" } },
+      ],
     },
     // Works with other element functions
     {
       code: `Ul(isExpanded ? Li("A") : Li("B"))`,
-      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Ul" } }],
+      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Ul", advice: "IfThenElse(condition, () => …, () => …)" } }],
     },
     // Multiple ternaries with view elements
     {
       code: `Div(a ? Span("a") : Span("b"), d ? Em("d") : Em("e"))`,
       errors: [
-        { messageId: "noTernaryInViewBuilder", data: { name: "Div" } },
-        { messageId: "noTernaryInViewBuilder", data: { name: "Div" } },
+        { messageId: "noTernaryInViewBuilder", data: { name: "Div", advice: "IfThenElse(condition, () => …, () => …)" } },
+        { messageId: "noTernaryInViewBuilder", data: { name: "Div", advice: "IfThenElse(condition, () => …, () => …)" } },
       ],
     },
     // Chained view element in ternary
     {
       code: `Div(isAdmin ? Span("Admin").font("bold") : Span("User"))`,
-      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Div" } }],
+      errors: [{ messageId: "noTernaryInViewBuilder", data: { name: "Div", advice: "IfThenElse(condition, () => …, () => …)" } }],
     },
     // Variable-assignment form — the audit's escapee
     {
       code: `const badge = active ? Span("On") : Span("Off")`,
-      errors: [{ messageId: "noTernaryAssignment", data: { name: "badge" } }],
+      errors: [{ messageId: "noTernaryAssignment", data: { name: "badge", advice: "IfThenElse(condition, () => …, () => …)" } }],
     },
     // Assignment (not declaration) form
     {
       code: `let panel; panel = admin ? Div("A") : Div("B")`,
-      errors: [{ messageId: "noTernaryAssignment", data: { name: "panel" } }],
+      errors: [{ messageId: "noTernaryAssignment", data: { name: "panel", advice: "IfThenElse(condition, () => …, () => …)" } }],
     },
     // Chained elements on both sides
     {
       code: `const row = ok ? Td(v).bg("x") : Td("—")`,
-      errors: [{ messageId: "noTernaryAssignment", data: { name: "row" } }],
+      errors: [{ messageId: "noTernaryAssignment", data: { name: "row", advice: "IfThenElse(condition, () => …, () => …)" } }],
     },
   ],
 });
@@ -875,6 +941,15 @@ runSuite("anchor-requires-cursor-pointer", anchorRequiresCursorPointer, {
     { code: `A("Home").p("2").nav(routes.home())` },
     // Explicit non-pointer cursor + verb — the dev's cursor wins, verb skips, no flag
     { code: `A("Drag").cursor("grab").nav(routes.home())` },
+    // A link with an address: the browser shows the pointer
+    { code: `A("Click").setHref("/page")` },
+    { code: `A("Click", Span("icon")).setHref("/page").p("4")` },
+    { code: `A("Click").setHref("/page").setClass("text-blue-500 underline")` },
+    { code: `A("Click").setHref(routes.page.resolve())` },
+    { code: `A("Click").setHref(url)` },
+    { code: "A(\"Click\").setHref(`mailto:${email}`)" },
+    { code: `A("Click").setHref(isDraft ? draftUrl : url)` },
+    { code: `A("Click").setHref(url ?? "https://example.com")` },
   ],
   invalid: [
     // A() without cursor
@@ -883,10 +958,22 @@ runSuite("anchor-requires-cursor-pointer", anchorRequiresCursorPointer, {
       output: `A("Click").cursor("pointer")`,
       errors: [{ messageId: "missingCursorPointer" }],
     },
-    // A() with href but no cursor
+    // An address that is missing, or may be
+    ...['', 'undefined', 'null', '""', '``', 'open ? url : undefined', 'open && url', 'url || ""', 'url ?? undefined'].map((href) => ({
+      code: `A("Click").setHref(${href})`,
+      output: `A("Click").setHref(${href}).cursor("pointer")`,
+      errors: [{ messageId: "missingCursorPointer" }],
+    })),
+    // Requests and behaviors that are not click verbs set no cursor
+    ...['setHtmx(hx(url))', 'behavior("back")', 'defer(ids.panel, routes.panel())', 'poll(routes.status())', 'setTarget("_blank")'].map((call) => ({
+      code: `A("Click").${call}`,
+      output: `A("Click").${call}.cursor("pointer")`,
+      errors: [{ messageId: "missingCursorPointer" }],
+    })),
+    // The address is another element's
     {
-      code: `A("Click").setHref("/page")`,
-      output: `A("Click").setHref("/page").cursor("pointer")`,
+      code: `A(Img().setSrc("/a.png"), Link().setHref("/page"))`,
+      output: `A(Img().setSrc("/a.png"), Link().setHref("/page")).cursor("pointer")`,
       errors: [{ messageId: "missingCursorPointer" }],
     },
     // A() with other cursor value (not "pointer")
@@ -897,14 +984,14 @@ runSuite("anchor-requires-cursor-pointer", anchorRequiresCursorPointer, {
     },
     // A() with styling but no cursor
     {
-      code: `A("Click").setHref("/page").setClass("text-blue-500 underline")`,
-      output: `A("Click").setHref("/page").setClass("text-blue-500 underline").cursor("pointer")`,
+      code: `A("Click").setClass("text-blue-500 underline")`,
+      output: `A("Click").setClass("text-blue-500 underline").cursor("pointer")`,
       errors: [{ messageId: "missingCursorPointer" }],
     },
     // A() with children and chaining but no cursor
     {
-      code: `A("Click", Span("icon")).setHref("/page").p("4")`,
-      output: `A("Click", Span("icon")).setHref("/page").p("4").cursor("pointer")`,
+      code: `A("Click", Span("icon")).p("4")`,
+      output: `A("Click", Span("icon")).p("4").cursor("pointer")`,
       errors: [{ messageId: "missingCursorPointer" }],
     },
   ],
@@ -1126,6 +1213,9 @@ const preferHtmxApi = require("../dist/rules/prefer-htmx-api");
 
 runSuite("prefer-htmx-api", preferHtmxApi, {
   valid: [
+    // Without a request there is no endpoint, and setHtmx() needs one
+    { code: `Footer(nav).addAttribute("hx-preserve", "true")` },
+    { code: `Body(content).addAttribute("hx-boost", "true")` },
     // Using the HTMX API
     { code: `Div().hxGet("/endpoint")` },
     { code: `Div().hxPost("/endpoint", { trigger: "change", include: "this" })` },
@@ -1178,9 +1268,17 @@ runSuite("prefer-htmx-api", preferHtmxApi, {
       code: `Div().addAttribute("hx-confirm", "Are you sure?")`,
       errors: [{ messageId: "preferHtmxApi", data: { attr: "hx-confirm" } }],
     },
+    // On an element that makes a request, setHtmx() takes these too
+    ...['addAttribute("hx-get", url)', 'setHtmx(hx(url))', 'hxPost(url)'].map((request) => ({
+      code: `Div().addAttribute("hx-preserve", "true").${request}`,
+      errors: [
+        ...(request.startsWith("add") ? [{ messageId: "preferHtmxApi", data: { attr: "hx-get" } }] : []),
+        { messageId: "preferHtmxApi", data: { attr: "hx-preserve" } },
+      ],
+    })),
     {
-      code: `Div().addAttribute("hx-boost", "true")`,
-      errors: [{ messageId: "preferHtmxApi", data: { attr: "hx-boost" } }],
+      code: `Div().setId(ids.count).addAttribute("hx-swap-oob", "true")`,
+      errors: [{ messageId: "preferPartial" }],
     },
   ],
 });
@@ -1209,8 +1307,22 @@ runSuite("prefer-form-for", preferFormFor, {
     { code: `foo().setName("email")` },
     // No argument
     { code: `Input().setName()` },
+    // An upload is not a field of the typed body
+    { code: `Input("file").setName("avatar").setAccept("image/png")` },
+    { code: `Input().setType("file").setName("avatar")` },
+    { code: `Input().setName("avatar").toggle("required").setType("file")` },
   ],
   invalid: [
+    // Only a file input is an upload
+    ...['Input("text")', 'Input().setType("email")', 'Input(kind)', 'Textarea("file")', 'Select("file")', 'Input().setPlaceholder("file")'].map((field) => ({
+      code: `${field}.setName("avatar")`,
+      errors: [{ messageId: "preferFormFor", data: { name: "avatar", element: field.slice(0, field.indexOf("(")) } }],
+    })),
+    // The file input is another element
+    {
+      code: `Input("text").setName("title").apply(() => Input().setType("file"))`,
+      errors: [{ messageId: "preferFormFor", data: { name: "title", element: "Input" } }],
+    },
     // Input with literal setName
     {
       code: `Input("text").setName("email")`,
@@ -1843,7 +1955,7 @@ runSuite("no-dynamic-class-argument", noDynamicClassArgument, {
     {
       code: `Div().addClass(colors)`,
       errors: [{
-        message: `.addClass(colors) is invisible to the safelist extractor — styles can silently disappear in production. Use .when(...) / Match(...) with literal classes per branch, or defineTheme's staticManifest for token-driven values.`,
+        message: `.addClass(colors) is invisible to the safelist extractor — styles can silently disappear in production. Use .when(...) / .whenMatch(...) with one literal call per branch, or .setStyle(...) for a value known only at run time.`,
       }],
     },
     { code: `Div().addClass(cond ? "bg-red-500" : "bg-green-500")`, errors: [{ messageId: "dynamicArg" }] },
@@ -2468,6 +2580,53 @@ runSuite("no-fluent-equivalent-in-setstyle (addStyle)", noFluentEquivalentInSets
       code: 'Div().addStyle("width: 44px")',
       errors: [{ messageId: "useFluentEquivalent", data: { decl: "width: 44px", suggestion: '.w("px", 44)' } }],
     },
+  ],
+});
+
+// ------------------------------------
+// The call a class maps to
+// ------------------------------------
+
+runSuite("no-tailwind-in-raw-class (sides, corners, angles, negatives, utilities with no method)", noTailwindInRawClass, {
+  valid: [
+    // A leading dash alone does not make it Tailwind
+    'Div().addClass("-entry-row")',
+  ],
+  invalid: [
+    ...[
+      ["border-t-2", '.border("t", "2")'],
+      ["border-x-black/50", '.border("x", "black/50")'],
+      ["border-t", '.border("t")'],
+      ["rounded-tl-lg", '.rounded("tl", "lg")'],
+      ["rounded-t", '.rounded("t")'],
+      ["bg-linear-45", ".bgLinear(45)"],
+      ["bg-linear-[25deg]", '.bgLinear("[25deg]")'],
+      ["bg-conic-30", ".bgConic(30)"],
+      ["bg-radial-[at_top]", '.bgRadial("[at_top]")'],
+      ["translate-z-4", '.translate("z", "4")'],
+      ["-mt-2", '.neg("mt-2")'],
+      ["-translate-x-1/2", '.neg("translate-x-1/2")'],
+      ["md:-mt-2", '.md({ neg: "mt-2" })'],
+      ["last:border-b-0", '.last({ border: ["b", "0"] })'],
+      ["hover:rounded-t-lg", '.hover({ rounded: ["t", "lg"] })'],
+      ["hover:bg-linear-45", ".hover({ bgLinear: 45 })"],
+      ["hover:overflow-x-auto", '.hover({ overflowX: "auto" })'],
+      ["outline-hidden", '.outline("hidden")'],
+    ].map(([className, chain]) => ({
+      code: `Div().addClass("${className}")`,
+      output: `Div()${chain}`,
+      errors: [{ messageId: "replaceWith", data: { className, callee: "addClass", fluentChain: chain } }],
+    })),
+    ...[
+      "justify-items-center", "justify-self-end", "border-spacing-2", "border-collapse", "border-s-2", "divide-dashed",
+      "outline-2", "outline-offset-2", "ring-offset-2", "ring-inset", "scale-x-50", "rotate-x-45", "scroll-mt-4",
+      "text-ellipsis", "table-caption", "transform-gpu", "space-x-reverse",
+    ].map((className) => ({
+      code: `Div().addClass("${className}")`,
+      output: null,
+      errors: [{ messageId: "tailwindNoMethod" }],
+    })),
+    { code: 'Div().addClass("hover:justify-self-end")', output: null, errors: [{ messageId: "variantNoMethod" }] },
   ],
 });
 

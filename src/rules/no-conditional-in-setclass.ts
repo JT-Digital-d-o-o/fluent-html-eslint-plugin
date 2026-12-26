@@ -11,7 +11,7 @@ const rule: Rule.RuleModule = {
     },
     messages: {
       noConditionalSetClass:
-        "Avoid conditional expressions in setClass(). Use .setClasses([...]) for conditional class lists or .when(condition, t => t.addClass(...)) for conditional modifiers.",
+        "Avoid conditional expressions in setClass(). Use .when(Boolean(condition), (t) => t.bg(\"…\")) for a Tailwind style, one literal per branch, and .setClasses([\"base\", condition && \"is-open\"]) for any other class.",
     },
     schema: [],
   },

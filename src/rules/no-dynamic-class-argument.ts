@@ -5,7 +5,7 @@ import { Rule } from "eslint";
 // extractor — extractDirectClasses records literals only, so a computed class
 // can vanish from the production CSS with zero build signal. The fix is a
 // statically-analyzable form: `.when()` / `Match` branches with literal
-// classes, or a `defineTheme` staticManifest entry.
+// classes, or an inline style.
 
 const TARGETS = new Set(["addClass", "setClass", "cssClass"]);
 
@@ -27,7 +27,7 @@ const rule: Rule.RuleModule = {
     },
     messages: {
       dynamicArg:
-        ".{{callee}}({{argText}}) is invisible to the safelist extractor — styles can silently disappear in production. Use .when(...) / Match(...) with literal classes per branch, or defineTheme's staticManifest for token-driven values.",
+        ".{{callee}}({{argText}}) is invisible to the safelist extractor — styles can silently disappear in production. Use .when(...) / .whenMatch(...) with one literal call per branch, or .setStyle(...) for a value known only at run time.",
     },
     schema: [],
   },

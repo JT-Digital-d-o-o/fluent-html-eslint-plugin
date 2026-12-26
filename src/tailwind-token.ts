@@ -5,7 +5,7 @@
 // generated TAILWIND_ROOTS list (from the lib's pinned design system) — so
 // `sidebar-backdrop` / `entry-row` / `hamburger-line` are never flagged.
 
-import { FixablePattern, getFixableTables, getVariantTables } from "./derive-fixable";
+import { argumentText, FixablePattern, findPattern, getVariantTables } from "./derive-fixable";
 import { TAILWIND_ROOTS } from "./vocab.generated";
 
 /** Split a class token on `:` outside brackets: variant heads + base utility. */
@@ -83,23 +83,14 @@ export type BaseClassification =
   /** Not recognizably Tailwind. */
   | { kind: "not-tailwind" };
 
-function methodCallText(pattern: FixablePattern, className: string): string {
-  if (pattern.exactMatch) {
-    if (pattern.direction && pattern.fixedValue) return `.${pattern.methodName}("${pattern.direction}", "${pattern.fixedValue}")`;
-    if (pattern.fixedValue) return `.${pattern.methodName}("${pattern.fixedValue}")`;
-    return `.${pattern.methodName}()`;
-  }
-  const value = className.slice(pattern.pattern.length);
-  if (pattern.direction) return `.${pattern.methodName}("${pattern.direction}", "${value}")`;
-  return `.${pattern.methodName}("${value}")`;
-}
+const NEGATIVE: FixablePattern = { pattern: "-", methodName: "neg" };
 
 /** Classify a variant-stripped base token against the derived tables + root list. */
 export function classifyBase(base: string): BaseClassification {
-  for (const pattern of getFixableTables().patterns) {
-    if (pattern.exactMatch ? base === pattern.pattern : base.startsWith(pattern.pattern)) {
-      return { kind: "mapped", pattern, fix: methodCallText(pattern, base) };
-    }
+  const pattern = findPattern(base);
+  if (pattern) return { kind: "mapped", pattern, fix: `.${pattern.methodName}(${argumentText(pattern, base)})` };
+  if (base.startsWith("-") && classifyBase(base.slice(1)).kind !== "not-tailwind") {
+    return { kind: "mapped", pattern: NEGATIVE, fix: `.neg(${argumentText(NEGATIVE, base)})` };
   }
   if (TAILWIND_SHAPE.test(base)) {
     const root = tailwindRootOf(base);
@@ -130,12 +121,16 @@ export type TokenAnalysis = {
  * `truncate: true`), or null when the pattern has no flattened object key.
  */
 function objectEntryText(pattern: FixablePattern, className: string): string | null {
-  const key = getVariantTables().keyFor(pattern.methodName, pattern.direction);
-  if (key === undefined) return null;
-  if (pattern.exactMatch) {
-    return pattern.fixedValue !== undefined ? `${key}: "${pattern.fixedValue}"` : `${key}: true`;
+  const { keyFor } = getVariantTables();
+  const args = argumentText(pattern, className);
+  const key = keyFor(pattern.methodName, pattern.direction);
+  if (key === undefined) {
+    // A side or a corner has no key of its own: border: ["t", "2"]
+    const rowKey = pattern.direction && keyFor(pattern.methodName);
+    return rowKey ? `${rowKey}: [${args}]` : null;
   }
-  return `${key}: "${className.slice(pattern.pattern.length)}"`;
+  if (args === "") return `${key}: true`;
+  return `${key}: ${pattern.direction ? args.slice(args.indexOf(", ") + 2) : args}`;
 }
 
 /** Analyze one whitespace-split class token (variants + base). */

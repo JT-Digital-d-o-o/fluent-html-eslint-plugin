@@ -69,20 +69,33 @@ function hasSideWithViewElement(node: any): boolean {
   return couldBeViewElement(node.consequent) || couldBeViewElement(node.alternate);
 }
 
+function isEmpty(node: any): boolean {
+  return (node.type === "Literal" && (node.value === null || node.value === "")) || (node.type === "Identifier" && node.name === "undefined");
+}
+
+function advice(ternary: any): string {
+  if (isEmpty(ternary.alternate)) return "IfThen(condition, () => …)";
+  if (isEmpty(ternary.consequent)) return "IfThen(!(condition), () => …)";
+  return "IfThenElse(condition, () => …, () => …)";
+}
+
+const CONDITION =
+  "Unlike a ternary, only false, null and undefined count as false: write Boolean(condition) where it can be \"\", 0 or NaN. A value that can be null reaches the first callback without the null: (value) => ….";
+
 const rule: Rule.RuleModule = {
   meta: {
     type: "suggestion",
     docs: {
       description:
-        "Disallow ternary expressions as children in View builder element functions. Use .when() instead.",
+        "Disallow ternary expressions as children in View builder element functions. Use IfThenElse() or IfThen() instead.",
       category: "Best Practices",
       recommended: true,
     },
     messages: {
       noTernaryInViewBuilder:
-        "Avoid ternary expressions as children in {{name}}(). Use .when(condition, t => t.children(...)) instead.",
+        `Avoid ternary expressions as children in {{name}}(). Use {{advice}} instead. ${CONDITION}`,
       noTernaryAssignment:
-        "Avoid assigning a Tag ternary to `{{name}}` — the variable form hides the same branch. Use IfThenElse(cond, () => …, () => …) (or Match on a discriminant) instead.",
+        `Avoid assigning a Tag ternary to \`{{name}}\` — the variable form hides the same branch. Use {{advice}} (or Match on a discriminant) instead. ${CONDITION}`,
     },
     schema: [],
   },
@@ -102,7 +115,7 @@ const rule: Rule.RuleModule = {
           context.report({
             node: node.init,
             messageId: "noTernaryAssignment",
-            data: { name: node.id.type === "Identifier" ? node.id.name : "…" },
+            data: { name: node.id.type === "Identifier" ? node.id.name : "…", advice: advice(node.init) },
           });
         }
       },
@@ -116,7 +129,7 @@ const rule: Rule.RuleModule = {
           context.report({
             node: node.right,
             messageId: "noTernaryAssignment",
-            data: { name: node.left.type === "Identifier" ? node.left.name : "…" },
+            data: { name: node.left.type === "Identifier" ? node.left.name : "…", advice: advice(node.right) },
           });
         }
       },
@@ -131,7 +144,7 @@ const rule: Rule.RuleModule = {
             context.report({
               node: arg,
               messageId: "noTernaryInViewBuilder",
-              data: { name: funcName },
+              data: { name: funcName, advice: advice(arg) },
             });
           }
 
@@ -142,7 +155,7 @@ const rule: Rule.RuleModule = {
                 context.report({
                   node: el,
                   messageId: "noTernaryInViewBuilder",
-                  data: { name: funcName },
+                  data: { name: funcName, advice: advice(el) },
                 });
               }
             }

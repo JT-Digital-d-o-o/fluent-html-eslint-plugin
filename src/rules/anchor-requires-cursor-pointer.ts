@@ -4,18 +4,30 @@ import { Rule } from "eslint";
 // so a verb-chained anchor already has the affordance.
 const CLICK_VERBS = new Set(["nav", "tab", "submit", "fragment", "fire"]);
 
+// A browser shows the pointer on a link that has an address. `undefined`, `null` or "" may leave the link without one.
+function hasAddress(arg: any): boolean {
+  if (!arg) return false;
+  if (arg.type === "TSAsExpression" || arg.type === "TSNonNullExpression") return hasAddress(arg.expression);
+  if (arg.type === "Identifier") return arg.name !== "undefined";
+  if (arg.type === "Literal") return arg.value !== "" && arg.value !== null;
+  if (arg.type === "TemplateLiteral") return arg.expressions.length > 0 || arg.quasis[0].value.raw !== "";
+  if (arg.type === "ConditionalExpression") return hasAddress(arg.consequent) && hasAddress(arg.alternate);
+  if (arg.type === "LogicalExpression") return arg.operator !== "&&" && hasAddress(arg.right);
+  return true;
+}
+
 const rule: Rule.RuleModule = {
   meta: {
     type: "suggestion",
     docs: {
       description:
-        'Anchors created with A() should include .cursor("pointer") in the chain for better UX',
+        'An A() with no address and no click verb shows no pointer, so it needs .cursor("pointer")',
       category: "Best Practices",
       recommended: true,
     },
     messages: {
       missingCursorPointer:
-        'Anchor element is missing .cursor("pointer"). Add .cursor("pointer") to the chain for a pointer cursor on hover.',
+        'This A() shows no pointer: a browser gives one to a link with an address (.setHref()), and .nav(), .tab(), .submit(), .fragment() and .fire() set it. Add .cursor("pointer") if it can be clicked.',
     },
     fixable: "code",
     schema: [],
@@ -60,7 +72,8 @@ const rule: Rule.RuleModule = {
             }
             if (
               current.property.type === "Identifier" &&
-              CLICK_VERBS.has(current.property.name)
+              (CLICK_VERBS.has(current.property.name) ||
+                (current.property.name === "setHref" && hasAddress(call.arguments[0])))
             ) {
               hasCursorPointer = true;
               break;

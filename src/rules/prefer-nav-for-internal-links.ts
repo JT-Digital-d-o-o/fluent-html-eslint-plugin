@@ -52,7 +52,7 @@ const rule: Rule.RuleModule = {
     },
     messages: {
       preferNav:
-        'A(…).setHref("{{path}}") is a full-page reload for an internal route. Use .nav(route) with the defineRoutes ref instead (setHref stays for external URLs, target="_blank", and downloads).',
+        'A(…).setHref("{{path}}") is a full-page reload for an internal route. Use .nav(routes.page()) with a route from defineRoutes() instead (setHref stays for external URLs, target="_blank", and downloads).',
     },
     schema: [],
   },

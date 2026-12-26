@@ -237,7 +237,7 @@ const rule: Rule.RuleModule = {
     },
     messages: {
       dynamicArg:
-        ".{{method}}({{argText}}) uses a non-literal argument the safelist extractor can't resolve — the css build fails on it, and a dropped class is invisible to Tailwind v4 (renders unstyled). Inline the literal (branch with .when()/.whenElse()/.whenMatch() or Match, one literal per branch), or add the token to staticManifest (defineTheme()).",
+        ".{{method}}({{argText}}) uses a non-literal argument the safelist extractor can't resolve — the css build fails on it, and a dropped class is invisible to Tailwind v4 (renders unstyled). Inline the literal (branch with .when()/.whenElse()/.whenMatch() or Match, one literal per branch), or use .setStyle() for a value known only at run time.",
     },
     schema: [],
   },

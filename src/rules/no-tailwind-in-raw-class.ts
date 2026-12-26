@@ -31,7 +31,7 @@ const rule: Rule.RuleModule = {
       classAttribute:
         "'{{className}}' in .addAttribute(\"class\", …) bypasses the typed surface. Remove the attribute, chain {{fluentChain}} instead, and move any class in it that is not Tailwind to .cssClass().",
       variantNoMethod:
-        "'{{className}}' in .{{callee}}() bypasses the typed surface. Move it into a variant style object — {{variantForm}} — using the canonical style keys.",
+        "'{{className}}' in .{{callee}}() bypasses the typed surface. Move it into a variant style object — {{variantForm}} — using the canonical style keys, or cssProp: [\"property\", \"value\"] where none fits.",
     },
     schema: [
       {

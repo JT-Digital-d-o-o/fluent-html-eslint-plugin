@@ -1,5 +1,6 @@
 // Follows each message to the letter: the code it reports, the code after doing what it says, and what the second
-// renders on the installed fluent-html. The rewritten code must also lint clean under every recommended rule.
+// renders on the installed fluent-html. The rewritten code must also type-check against it and lint clean under every
+// recommended rule, and every message of a recommended rule needs a case here.
 
 const assert = require("assert");
 const path = require("path");
@@ -7,6 +8,7 @@ const ts = require("typescript");
 const { Linter } = require("eslint");
 const fluent = require("fluent-html");
 const plugin = require("../dist/index");
+const { UNIT_METHODS } = require("../dist/vocab.generated");
 
 const linter = new Linter();
 linter.defineRules(Object.fromEntries(Object.entries(plugin.rules).map(([id, rule]) => [`fluent-html/${id}`, rule])));
@@ -18,24 +20,53 @@ function lint(code) {
 
 function rendered(code, ...args) {
   const view = new Function(...Object.keys(fluent), `return (${code});`)(...Object.values(fluent));
-  return fluent.render(view(...args));
+  return fluent.render(typeof view === "function" ? view(...args) : view);
 }
 
-function typeErrors(code) {
+// What an app adds around the library: its `.nav()`, its color tokens, its routes and ids.
+const HEADER = `import { ${Object.keys(fluent).join(", ")}, type HTMX, type VariantStyleObject } from "fluent-html";
+declare module "fluent-html" {
+  interface FluentCustomMethods { nav(route: HTMX): this }
+  interface FluentCustomColors { danger: true; dim: true }
+}
+const routes = defineRoutes("/users", { page: { path: "/" }, save: { method: "post", path: "/save" } } as const);
+const ids = defineIds(["userList", "region"] as const);
+type User = { name: string; first: string; last: string; url: string; count: number };
+declare const maybeUser: User | null, on: boolean, kind: "a" | "b", names: string[], path: string;
+`;
+
+/** The type errors of each snippet, all in one program. */
+function typeErrors(snippets) {
   const file = path.join(__dirname, "follow-message.virtual.ts");
   const options = { strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, types: [] };
   const host = ts.createCompilerHost(options);
   const { getSourceFile, fileExists } = host;
-  const text = `import { Div } from "fluent-html";\nexport const V = ${code};\n`;
+  const starts = [];
+  let text = HEADER;
+  for (const code of snippets) {
+    starts.push(text.length);
+    text += `{ ${code} }\n`;
+  }
   host.fileExists = (name) => name === file || fileExists(name);
   host.getSourceFile = (name, ...rest) => (name === file ? ts.createSourceFile(name, text, ...rest) : getSourceFile(name, ...rest));
-  return ts.getPreEmitDiagnostics(ts.createProgram([file], options, host)).map((d) => `TS${d.code}`);
+  const errors = snippets.map(() => []);
+  for (const d of ts.getPreEmitDiagnostics(ts.createProgram([file], options, host))) {
+    const message = `TS${d.code} ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`;
+    const at = starts.findLastIndex((start) => start <= d.start);
+    assert(d.file?.fileName === file && at >= 0, `outside the snippets: ${message}`);
+    errors[at].push(message);
+  }
+  return errors;
 }
 
-// The check itself has to see what it is for: two Boolean() calls do not narrow.
+// The check itself has to see what it is for: two Boolean() calls do not narrow, and Tag has no .children().
 assert.deepStrictEqual(
-  typeErrors('(user: { on: boolean } | null) => Div().when(Boolean(user) && Boolean(user.on), (t) => t.p("4"))'),
-  ["TS18047"],
+  typeErrors([
+    '((u: { on: boolean } | null) => Div().when(Boolean(u) && Boolean(u.on), (t) => t.p("4")));',
+    'Div().when(on, (t) => t.children(Span("x")));',
+    "Div(IfThenElse(on, () => Span(), () => P()));",
+  ]).map((errors) => errors.map((e) => e.split(" ")[0])),
+  [["TS18047"], ["TS2339"], []],
 );
 
 const HOSTILE = { name: `"><img src=x onerror=alert(1)>'`, url: "javascript:alert(1)" };
@@ -190,21 +221,432 @@ const cases = [
   },
 ];
 
+// The parameter types of the cases above.
+const PARAMS = {
+  u: "u: User", a: "a: { name: string }", error: "error: string | undefined", count: "count: number",
+};
+const typed = (c) => c.after.replace(/^\((\w*)\)/, (_, name) => `(${name && (c.param ?? PARAMS[name])})`);
+
+// `before` and `after` are statements.
+const statements = [
+  {
+    rule: "no-ternary-in-view-builder",
+    says: "Use IfThenElse(condition, () => …, () => …)",
+    before: 'Div(on ? Span("a") : P("b"));',
+    after: 'Div(IfThenElse(on, () => Span("a"), () => P("b")));',
+  },
+  {
+    rule: "no-ternary-in-view-builder",
+    says: "Use IfThen(condition, () => …)",
+    before: 'Div(on ? Span("a") : null);',
+    after: 'Div(IfThen(on, () => Span("a")));',
+  },
+  {
+    rule: "no-ternary-in-view-builder",
+    says: "Use IfThen(!(condition), () => …)",
+    before: 'Div(names.length > 3 ? null : Span("a"));',
+    after: 'Div(IfThen(!(names.length > 3), () => Span("a")));',
+  },
+  {
+    rule: "no-ternary-in-view-builder",
+    says: 'write Boolean(condition) where it can be "", 0 or NaN',
+    before: 'Div(names.length ? Span("some") : P("none"));',
+    after: 'Div(IfThenElse(Boolean(names.length), () => Span("some"), () => P("none")));',
+  },
+  {
+    rule: "no-ternary-in-view-builder",
+    says: "reaches the first callback without the null: (value) => …",
+    before: 'Div(maybeUser ? Span(maybeUser.name) : P("none"));',
+    after: 'Div(IfThenElse(maybeUser, (value) => Span(value.name), () => P("none")));',
+  },
+  {
+    rule: "no-ternary-in-view-builder",
+    says: "Use IfThenElse(condition, () => …, () => …) (or Match on a discriminant)",
+    before: 'const view = kind === "a" ? Span("a") : P("b");',
+    after: 'const view = Match(kind, { a: () => Span("a"), b: () => P("b") });',
+  },
+  {
+    rule: "no-conditional-in-setclass",
+    says: 'Use .when(Boolean(condition), (t) => t.bg("…")) for a Tailwind style',
+    before: 'Div().setClass(on ? "bg-black" : "bg-white");',
+    after: 'Div().when(Boolean(on), (t) => t.bg("black")).when(!on, (t) => t.bg("white"));',
+  },
+  {
+    rule: "no-conditional-in-setclass",
+    says: '.setClasses(["base", condition && "is-open"])',
+    before: 'Div().setClass(on ? "js-menu is-open" : "js-menu");',
+    after: 'Div().setClasses(["js-menu", on && "is-open"]);',
+  },
+  {
+    rule: "no-dynamic-class-argument",
+    says: "Use .when(...) / .whenMatch(...) with one literal call per branch",
+    before: "Div().addClass(kind);",
+    after: 'Div().when(on, (t) => t.bg("black")).whenMatch(kind, { a: (t) => t.p("4"), b: (t) => t.p("2") });',
+  },
+  {
+    rule: "no-dynamic-class-argument",
+    says: ".setStyle(...) for a value known only at run time",
+    before: "Div().addClass(`w-[${names.length}px]`);",
+    after: "Div().setStyle(`width: ${names.length}px`);",
+  },
+  {
+    rule: "no-dynamic-typed-styling-arg",
+    says: "branch with .when()/.whenElse()/.whenMatch() or Match",
+    before: 'Div().bg(on ? "black" : "white");',
+    after: 'Div().whenElse(on, (t) => t.bg("black"), (t) => t.bg("white"));',
+  },
+  {
+    rule: "no-dynamic-typed-styling-arg",
+    says: "use .setStyle() for a value known only at run time",
+    before: 'Div().w("px", names.length);',
+    after: "Div().setStyle(`width: ${names.length}px`);",
+  },
+  {
+    rule: "no-innerhtml-swap",
+    says: 'Use "outerHTML" (or "outerHTML scroll:top")',
+    before: 'Div().setHtmx(routes.page({ swap: "innerHTML" }));',
+    after: 'Div().setHtmx(routes.page({ swap: "outerHTML" })); Div().setHtmx(routes.page({ swap: "outerHTML scroll:top" }));',
+  },
+  {
+    rule: "no-raw-icon-string",
+    says: "build the icon from the typed SVG elements (Svg(), Path(), Circle(), …)",
+    before: 'Raw("<svg><path d=\'M0 0\'/></svg>");',
+    after: 'Svg(Path().setD("M0 0"), Circle().setR("1"));',
+  },
+  {
+    rule: "no-raw-ids",
+    says: "Use defineIds() or createId()",
+    before: 'Div().setId("user-list");',
+    after: 'Div().setId(ids.userList); Div().setId(createId("user-list"));',
+  },
+  {
+    rule: "no-raw-ids",
+    says: "(e.g. ids.userList)",
+    before: 'Div().setHtmx(routes.page({ target: "#user-list" }));',
+    after: "Div().setHtmx(routes.page({ target: ids.userList }));",
+  },
+  {
+    rule: "no-removed-v4-utilities",
+    says: '`.bg("black/50")`',
+    before: 'Div().setClass("bg-opacity-50");',
+    after: 'Div().bg("black/50");',
+  },
+  {
+    rule: "no-multiple-setclass-in-chain",
+    says: "Merge the class lists or use .addClass()",
+    before: 'Div().setClass("js-a").setClass("js-b");',
+    after: 'Div().setClass("js-a js-b"); Div().setClass("js-a").addClass("js-b");',
+  },
+  {
+    rule: "no-setclass-after-fluent-modifier",
+    says: "Move setClass() before fluent modifiers, or use addClass()",
+    before: 'Div().p("4").setClass("js-a");',
+    after: 'Div().setClass("js-a").p("4"); Div().p("4").addClass("js-a");',
+  },
+  ...["when(on, ", "apply("].map((call) => ({
+    rule: "no-setclass-in-when-apply-callback",
+    says: "Use addClass() instead",
+    before: `Div().${call}(t) => t.setClass("js-a"));`,
+    after: `Div().${call}(t) => t.addClass("js-a"));`,
+  })),
+  {
+    rule: "no-inline-event-handler",
+    says: "Use a .behavior() verb, .setCommand() or .setPopovertarget()",
+    before: 'Button().addAttribute("onclick", "x()");',
+    after:
+      'Button().behavior("back"); Button().setCommand("show-modal").setCommandfor(ids.region); Button().setPopovertarget(ids.region); Button().setHtmx(routes.save());',
+  },
+  {
+    rule: "no-tailwind-in-raw-class",
+    says: 'Replace with: .border("t", "2")',
+    before: 'Div().addClass("border-t-2");',
+    after: 'Div().border("t", "2");',
+  },
+  {
+    rule: "no-tailwind-in-raw-class",
+    says: "Use .cssProp() for arbitrary CSS",
+    before: 'Div().addClass("justify-items-center");',
+    after: 'Div().cssProp("justify-items", "center");',
+  },
+  {
+    rule: "no-tailwind-in-raw-class",
+    says: '.hover({ ... }) — using the canonical style keys, or cssProp: ["property", "value"] where none fits',
+    before: 'Div().addClass("hover:justify-items-center");',
+    after: 'Div().hover({ cssProp: ["justify-items", "center"] });',
+  },
+  {
+    rule: "no-tailwind-in-raw-class",
+    says: '.variant("open", { ... })',
+    before: 'Div().addClass("open:justify-items-center");',
+    after: 'Div().variant("open", { cssProp: ["justify-items", "center"] });',
+  },
+  {
+    rule: "no-tailwind-in-cssclass",
+    says: 'Replace with: .p("4")',
+    before: 'Div().cssClass("p-4");',
+    after: 'Div().p("4");',
+  },
+  {
+    rule: "no-tailwind-in-cssclass",
+    says: "Move it to the typed methods (or .cssProp() for arbitrary CSS)",
+    before: 'Div().cssClass("justify-items-center");',
+    after: 'Div().cssProp("justify-items", "center");',
+  },
+  {
+    rule: "prefer-foreach",
+    says: "Use ForEach(names, …)",
+    before: "Ul(...names.map((n) => Li(n)));",
+    after: "Ul(ForEach(names, (n) => Li(n)));",
+  },
+  {
+    rule: "prefer-foreach",
+    says: "Use ForEach for Ul's children",
+    before: "Ul(...Array.from({ length: 3 }, (_, i) => Li(String(i))));",
+    after: "Ul(ForEach(3, (i) => Li(String(i))));",
+  },
+  {
+    rule: "prefer-form-for",
+    says: "Use the Form<SchemaType>(f => …) binding",
+    before: 'Form(Input("text").setName("name"));',
+    after: 'Form<User>((f) => f.input("name", "text"));',
+  },
+  {
+    rule: "prefer-htmx-api",
+    says: "Use the HTMX API (hxGet, hxPost, setHtmx)",
+    before: 'Div().addAttribute("hx-get", "/users");',
+    after: "Div().hxGet(routes.page.resolve()); Div().hxPost(routes.save.resolve()); Div().setHtmx(routes.page());",
+  },
+  {
+    rule: "prefer-htmx-api",
+    says: "Use Partial(ids.region, view)",
+    before: 'Div("3").addAttribute("hx-swap-oob", "true");',
+    after: 'Partial(ids.region, Div("3"));',
+  },
+  {
+    rule: "prefer-match",
+    says: "merge them into one Match(kind, { … })",
+    before: 'Div(IfThen(kind === "a", () => Span("a")), IfThen(kind === "b", () => P("b")));',
+    after: 'Div(Match(kind, { a: () => Span("a"), b: () => P("b") }));',
+  },
+  {
+    rule: "prefer-match",
+    says: "use .whenMatch(kind, { … })",
+    before: 'Div().when(kind === "a", (t) => t.p("4")).when(kind === "b", (t) => t.p("2"));',
+    after: 'Div().whenMatch(kind, { a: (t) => t.p("4"), b: (t) => t.p("2") });',
+  },
+  {
+    rule: "prefer-nav-for-internal-links",
+    says: "Use .nav(routes.page())",
+    before: 'A("Users").setHref("/users");',
+    after: 'A("Users").nav(routes.page()); A("Docs").setHref("https://example.com");',
+  },
+  {
+    rule: "anchor-requires-cursor-pointer",
+    says: "an address (.setHref()), and .nav()",
+    before: 'A("Users");',
+    after: 'A("Users").nav(routes.page()); A("Users").setHref(routes.page.resolve());',
+  },
+  {
+    rule: "anchor-requires-cursor-pointer",
+    says: 'Add .cursor("pointer") if it can be clicked',
+    before: 'A("Back").behavior("back");',
+    after: 'A("Back").behavior("back").cursor("pointer");',
+  },
+  {
+    rule: "prefer-set-method",
+    says: 'Use .setTitle("x") instead of .addAttribute("title", "x")',
+    before: 'Div().addAttribute("title", "x");',
+    after: 'Div().setTitle("x");',
+  },
+  ...[
+    ['Div().addAttribute("aria-label", "x");', "Use .setAria({ label: … })", 'Div().setAria({ label: "x" });'],
+    ['Div().addAttribute("data-id", "x");', "Use .setDataAttrs({ … })", 'Div().setDataAttrs({ id: "x" });'],
+    ['Div().addAttribute("style", "color: red");', "Use .setStyle(…) / setStyles({ … })", 'Div().setStyle("color: red"); Div().setStyles({ color: "red" });'],
+    ['Div().addAttribute("tabindex", "0");', "Use .setTabindex(n)", "Div().setTabindex(0);"],
+    ['Iframe().addAttribute("allow", "fullscreen");', "Use .setAllow({ … })", 'Iframe().setAllow({ fullscreen: "*" });'],
+    [
+      'A("x").addAttribute("href", path);',
+      "Use .setHref(routes.page.resolve()) / setHref(externalUrl(…))",
+      'A("x").setHref(routes.page.resolve()); A("x").setHref(externalUrl(path));',
+    ],
+  ].map(([before, says, after]) => ({ rule: "prefer-set-method", says, before, after })),
+  {
+    rule: "prefer-toggle",
+    says: 'use .toggle("disabled", condition)',
+    before: 'Button().addAttribute("disabled", "");',
+    after: 'Button().toggle("disabled"); Button().toggle("disabled", on);',
+  },
+  {
+    rule: "prefer-unit-overload",
+    says: 'Use .minH("px", 44)',
+    before: 'Div().minH("[44px]");',
+    after: 'Div().minH("px", 44);',
+  },
+  {
+    rule: "prefer-variadic-children",
+    says: "Use variadic children Div(a, b)",
+    before: 'Div([Span("a"), Span("b")]);',
+    after: 'Div(Span("a"), Span("b"));',
+  },
+  {
+    rule: "no-fluent-equivalent-in-setstyle",
+    says: 'use .w("px", 44)',
+    before: 'Div().setStyle("width: 44px");',
+    after: 'Div().w("px", 44);',
+  },
+];
+
+// Messages that name no fluent-html call, and why the others have no case.
+const NO_CASE = {
+  "no-conflicting-classes-in-setclass": "names no call",
+  "no-duplicate-classes-in-setclass": "names no call",
+  "no-empty-setclass": "names no call",
+  "no-unnecessary-spaces-in-setclass": "names no call",
+  "no-superfluous-view-return-type": "about TypeScript syntax, which the parser here does not read",
+  "require-satisfies-variant-object": "about TypeScript syntax, type-checked below",
+  "match-subset-default": "needs type information (type-aware.test.js), type-checked below",
+};
+const alsoTyped = [
+  'const styles = { bg: "black" } satisfies VariantStyleObject; Div().hover(styles); Div().hover({ ...styles, p: "4" });',
+  'Match(kind, { a: () => Span(), b: () => P() }); Div().whenMatch(kind, { a: (t) => t.p("4"), b: (t) => t.p("2") });',
+];
+
+// Rules that write out a call for the value they find: every such call type-checks and, where it stands for a class,
+// renders that class.
+const DECLARATIONS = [
+  "white-space: nowrap", "text-align: center", "cursor: zoom-in", "overflow: clip", "overflow-x: auto", "font-weight: 600", "font-weight: 450",
+  "opacity: 0.5", "opacity: 0.33", "opacity: 33%", "z-index: 20", "z-index: 999", "z-index: -1", "aspect-ratio: 16/9", "aspect-ratio: 1.91/1",
+  "text-indent: 2em", "vertical-align: middle", "background-blend-mode: multiply", "mix-blend-mode: plus-lighter", "box-shadow: none",
+  "box-shadow: inset 0 1px 2px #000", "text-shadow: none", "text-shadow: 0 1px 2px #000", "filter: blur(4px)", "filter: blur(0.5rem)",
+  "filter: drop-shadow(0 1px 2px #000)", "backdrop-filter: blur(8px)", "background-attachment: fixed", "background-origin: border-box",
+  "background-repeat: round", "background-repeat: no-repeat repeat", "background-clip: text", "background-size: cover", "background-size: 50% auto",
+  "background-position: right top", "background-position: right 0.875rem center", "object-position: center top", "object-position: 50% 15%",
+  "display: none", "display: inline-grid", "display: contents", "position: sticky", "width: 50%", "height: 100vh", "min-width: 20em", "max-width: 60rem",
+  "min-height: 44px", "max-height: 50vh", "top: -4px", "inset: 0px", "gap: 12px", "font-size: 14px", "letter-spacing: 0.05em", "line-height: 24px",
+  "text-underline-offset: 4px", "margin: 10px", "padding: 10px",
+  // A method to fill in
+  "width: auto", "line-height: 1.5", "margin: 0 auto", "padding-top: 4px", "border-radius: 8px", "color: #fff", "border-color: #fff",
+];
+const CLASSES = (
+  "p-4 px-4 mt-2 mx-auto -mt-2 -top-1 -z-10 -translate-x-1/2 -rotate-45 gap-2 gap-x-2 space-y-4 w-1/2 w-[180px] h-screen min-h-screen min-w-0 max-w-sm " +
+  "max-h-96 leading-tight text-sm text-center text-white text-black/50 font-bold font-mono border border-2 border-t border-t-2 border-b-0 border-x-4 " +
+  "border-t-red-500 border-y-black/50 border-t-[3px] border-dashed border-red-500 rounded rounded-lg rounded-t rounded-t-lg rounded-bl-full rounded-tl-[3px] " +
+  "divide-x divide-x-2 divide-black ring ring-2 ring-black inset-ring-1 shadow-md shadow-black/50 opacity-50 bg-black/50 bg-cover bg-linear-to-br " +
+  "bg-linear-45 bg-linear-[25deg] bg-conic bg-conic-30 bg-radial-[at_top] from-black to-transparent flex flex-1 flex-col flex-wrap grid grid-cols-2 col-span-2 " +
+  "items-center justify-between self-start shrink-0 hidden table table-fixed absolute inset-0 inset-x-0 top-1/2 z-10 overflow-hidden overflow-x-auto " +
+  "object-cover aspect-video cursor-pointer select-none pointer-events-none outline-none transition-colors duration-200 ease-in-out animate-spin " +
+  "scale-95 rotate-45 translate-x-2 translate-z-4 blur-sm backdrop-blur-sm list-disc whitespace-nowrap truncate line-clamp-2 sr-only stroke-2 fill-none " +
+  "scroll-smooth scroll-px-2 decoration-wavy underline-offset-4 text-shadow-md group group/item peer hover:bg-black md:p-4 hover:-translate-y-1 md:-mt-2 " +
+  "md:border-t-2 last:border-b-0 hover:rounded-t-lg hover:border-t-black hover:bg-linear-45 md:overflow-x-auto hover:translate-y-2 hover:underline " +
+  "data-[state=open]:block sm:hover:p-2 2xl:w-4"
+).split(" ");
+const ATTRIBUTES = {
+  Input: "type=text name=a value=1 placeholder=x min=1 max=3 step=1 step=any pattern=a minlength=1 maxlength=3 autocomplete=email accept=image/* list=x size=3 inputmode=numeric width=3 src=/a alt=x formaction=/x",
+  Textarea: "name=a rows=3 cols=3 wrap=hard minlength=1 maxlength=3",
+  Select: "name=a size=3",
+  Form: "action=/x method=post enctype=multipart/form-data target=_blank name=a rel=noopener",
+  A: "href=https://example.com target=_blank rel=noopener download=x hreflang=en type=text/html",
+  Img: "src=/a alt=x width=10 loading=lazy srcset=a sizes=1 crossorigin=anonymous",
+  Video: "src=/a poster=/b preload=none width=1 loading=lazy",
+  Iframe: "src=https://example.com loading=lazy sandbox=allow-scripts name=a",
+  Td: "colspan=2 rowspan=2 width=3",
+  Th: "colspan=2 scope=col",
+  Col: "span=2",
+  Li: "value=3",
+  Ol: "type=a",
+  Progress: "value=1 max=3",
+  Meter: "value=1 min=0 max=3",
+  Svg: "viewBox=0 xmlns=x width=1 fill=none stroke=red stroke-width=2 stroke-linecap=round fill-rule=evenodd",
+  Path: "d=M0 fill=none stroke-linecap=round stroke-dasharray=1 transform=x fill-rule=evenodd",
+  Circle: "cx=1 cy=1 r=1",
+};
+
+const only = (rule) => ({ [`fluent-html/${rule}`]: 2 });
+const parserOptions = { ecmaVersion: 2020, sourceType: "module" };
+const written = [];
+for (const declaration of DECLARATIONS) {
+  const [report] = linter.verify(`Div().setStyle(${JSON.stringify(declaration)})`, { parserOptions, rules: only("no-fluent-equivalent-in-setstyle") });
+  const call = /— use (.*?)\. Reserve/.exec(report.message)[1];
+  // `.w(…)` and `.bg(…) with a theme token` leave the value open, so only the method can be checked.
+  written.push({ label: declaration, code: call.includes("…") ? `Div()${/^\.\w+/.exec(call)[0]};` : `Div()${call};` });
+}
+for (const className of CLASSES) {
+  const code = linter.verifyAndFix(`Div().addClass("${className}");`, { parserOptions, rules: only("no-tailwind-in-raw-class") }).output;
+  written.push({ label: className, code, className });
+}
+for (const [element, pairs] of Object.entries(ATTRIBUTES)) {
+  for (const pair of pairs.split(" ")) {
+    const at = pair.indexOf("=");
+    const code = `${element}().addAttribute("${pair.slice(0, at)}", "${pair.slice(at + 1)}");`;
+    written.push({ label: `${element} ${pair}`, code: linter.verifyAndFix(code, { parserOptions, rules: only("prefer-set-method") }).output });
+  }
+}
+for (const method of UNIT_METHODS) {
+  const code = linter.verifyAndFix(`Div().${method}("[3px]");`, { parserOptions, rules: only("prefer-unit-overload") }).output;
+  written.push({ label: `${method} in px`, code, expect: `Div().${method}("px", 3);` });
+}
+
+const errorsOf = typeErrors([
+  ...cases.map((c) => `(${typed(c)});`),
+  ...statements.map((c) => c.after),
+  ...alsoTyped,
+  ...written.map((c) => c.code),
+]);
+let next = 0;
 let failed = 0;
-for (const c of cases) {
+const reported = new Set();
+
+function attempt(label, check) {
+  const errors = errorsOf[next++];
   try {
-    const reports = lint(`const V = ${c.before};`).filter((m) => m.ruleId === `fluent-html/${c.rule}`);
-    assert(reports.some((m) => m.message.includes(c.says)), `the message does not say: ${c.says}\n${reports.map((m) => m.message).join("\n")}`);
-    assert.deepStrictEqual(lint(`const V = ${c.after};`).map((m) => `${m.ruleId ?? "parse"}: ${m.message}`), []);
+    assert.deepStrictEqual(errors, [], "what it says does not compile");
+    check?.();
+  } catch (e) {
+    failed++;
+    console.log(`❌ ${label}: ${e.message}`);
+  }
+}
+
+function follow(c, before, after) {
+  const reports = lint(before).filter((m) => m.ruleId === `fluent-html/${c.rule}`);
+  for (const m of reports) reported.add(`${c.rule}/${m.messageId}`);
+  assert(reports.some((m) => m.message.includes(c.says)), `the message does not say: ${c.says}\n${reports.map((m) => m.message).join("\n")}`);
+  assert.deepStrictEqual(lint(after).map((m) => `${m.ruleId ?? "parse"}: ${m.message}`), []);
+}
+
+for (const c of cases) {
+  attempt(c.message, () => {
+    follow(c, `const V = ${c.before};`, `const V = ${c.after};`);
     const html = rendered(c.after, ...(c.args ?? []));
     if (c.html instanceof RegExp) assert.match(html, c.html);
     else assert.strictEqual(html, c.html);
     c.check?.(html, ...c.args);
-    if (c.param) assert.deepStrictEqual(typeErrors(c.after.replace(/^\(\w+\)/, `(${c.param})`)), []);
-  } catch (e) {
+  });
+}
+for (const c of statements) {
+  // The default parser does not read Form<User>.
+  attempt(`${c.rule}: ${c.says}`, () => follow(c, c.before, c.after.replace("<User>", "")));
+}
+for (const code of alsoTyped) attempt(code);
+for (const c of written) {
+  attempt(`${c.label} → ${c.code}`, () => {
+    if (c.expect) assert.strictEqual(c.code, c.expect);
+    if (c.className) {
+      assert(!c.code.includes("addClass"), "no fluent call for it");
+      const html = rendered(c.code.replace(/;$/, ""));
+      assert.strictEqual(/class="([^"]*)"/.exec(html)[1], c.className);
+    }
+  });
+}
+
+for (const id of Object.keys(rules)) {
+  const rule = id.slice("fluent-html/".length);
+  for (const messageId of Object.keys(plugin.rules[rule].meta.messages)) {
+    // The text on an editor's suggestion, not a report
+    if (rule in NO_CASE || messageId.startsWith("suggest") || reported.has(`${rule}/${messageId}`)) continue;
     failed++;
-    console.log(`❌ ${c.message}: ${e.message}`);
+    console.log(`❌ ${rule}/${messageId} has no case here`);
   }
 }
-console.log(`[follow-message] ${cases.length - failed} of ${cases.length} messages hold when followed to the letter`);
+console.log(`[follow-message] ${cases.length + statements.length} messages followed, ${written.length} written calls checked, ${failed} failed`);
 if (failed > 0) process.exit(1);

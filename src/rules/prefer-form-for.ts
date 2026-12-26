@@ -1,4 +1,5 @@
 import { Rule } from "eslint";
+import { chainLinks, chainRoot } from "../chain";
 
 /**
  * Form element factory functions whose `.setName()` should be replaced
@@ -6,20 +7,12 @@ import { Rule } from "eslint";
  */
 const FORM_FIELD_FUNCTIONS = new Set(["Input", "Textarea", "Select"]);
 
-/**
- * Walks up a method-call chain and returns the root CallExpression,
- * e.g. for `Input("text").setName("email").toggle("required")` it
- * returns the `Input("text")` node.
- */
-function getRootCall(node: any): any | null {
-  let current = node;
-  while (
-    current.type === "CallExpression" &&
-    current.callee.type === "MemberExpression"
-  ) {
-    current = current.callee.object;
-  }
-  return current.type === "CallExpression" ? current : null;
+/** An upload is not a field of the typed body: `Input("file")`, or `.setType("file")` anywhere in the chain. */
+function isFileInput(root: any): boolean {
+  return (
+    root.arguments[0]?.value === "file" ||
+    chainLinks(root).some((link) => link.name === "setType" && link.call.arguments[0]?.value === "file")
+  );
 }
 
 const rule: Rule.RuleModule = {
@@ -57,8 +50,8 @@ const rule: Rule.RuleModule = {
         }
 
         // Walk the chain to find the root element factory call
-        const root = getRootCall(node);
-        if (!root) return;
+        const root = chainRoot(node);
+        if (root.type !== "CallExpression") return;
 
         const callee = root.callee;
         const elementName =
@@ -72,6 +65,8 @@ const rule: Rule.RuleModule = {
         if (!elementName || !FORM_FIELD_FUNCTIONS.has(elementName)) {
           return;
         }
+
+        if (elementName === "Input" && isFileInput(root)) return;
 
         context.report({
           node: node.callee.property,
