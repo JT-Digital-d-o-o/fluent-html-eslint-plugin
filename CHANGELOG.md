@@ -2,9 +2,19 @@
 
 All notable changes to `eslint-plugin-fluent-html` are documented here.
 
-## [4.3.0] - Unreleased - Unescaped data, inline handlers, missing alt text
+## [4.3.0] - Unreleased - Unescaped data, inline handlers, missing alt text, and advice that compiles
 
-Three new rules, none autofixed, and two existing rules that see more. `no-unescaped-data-in-raw` and `no-inline-event-handler` are errors in `recommended`, `img-requires-alt` is a warning. An app that lints with `recommended` may see new findings.
+Three new rules, none autofixed, and two existing rules that see more. The existing rules stop reporting right code, their messages name only code that compiles, and the class autofix no longer loses classes.
+
+**Upgrading:**
+
+- `no-unescaped-data-in-raw` and `no-inline-event-handler` are errors in `recommended`, and so is `no-tailwind-in-raw-class`, which now also reads conditional `setClasses` entries and the `class` attribute: an app that lints with `recommended` can fail on new findings. `img-requires-alt` and `no-fluent-equivalent-in-setstyle`, which now reads `.addStyle()`, are warnings.
+- **Disable comments for right code can go.** `anchor-requires-cursor-pointer`, `prefer-form-for`, `prefer-set-method` and `prefer-htmx-api` report less (below). ESLint 9 and newer warns about a disable comment that hides nothing, so with `--max-warnings=0` the comments have to go; `eslint --fix` removes them.
+- **`eslint --fix` writes other code than 4.2.0** for `.setClass()` with a class to keep, border sides, rounded corners, negatives and gradient angles (below).
+
+### 📦 Packaging
+
+- **`fluent-html` peer floor raised to `>=8.3.0`**: fixes such as `min-h-44` → `.minH("44")`, `min-w-24` → `.minW("24")`, `max-w-3xs` → `.maxW("3xs")`, `leading-6` → `.leading("6")`, `border-1` → `.border("1")`, `max-md:p-2` → `.variant("max-md", { p: "2" })` and `aria-invalid:p-2` → `.variant("aria-invalid", { p: "2" })` are type errors on 8.2.
 
 ### ✨ Added
 
@@ -16,6 +26,22 @@ Three new rules, none autofixed, and two existing rules that see more. `no-unesc
 
 - **`no-tailwind-in-raw-class` reads conditional `setClasses` entries** (`active && "bg-primary"`, `active ? "…" : "…"`), and suggests `.when(Boolean(active), …)`, or `.when(!(active), …)` for the else branch. The `Boolean()` matters: `.when()` skips only `false`, `null` and `undefined`, so `""` and `0` would add the class. It also reads `.addAttribute("class", "…")`. Neither is autofixed.
 - **`no-fluent-equivalent-in-setstyle` reads `.addStyle("…")`** the way it reads `.setStyle("…")`.
+- **`anchor-requires-cursor-pointer` leaves a link with an address alone**: the browser gives it the pointer. An `A()` with no address and no click verb is still reported, and so is one whose address may be missing (`undefined`, `""`, `open && url`, `user?.url`). The rule never looks at `Button()`.
+- **`prefer-form-for` leaves file inputs alone** (`Input("file")`, `.setType("file")`).
+- **`prefer-set-method` follows the installed fluent-html**: an attribute the element has no setter for (`loading` on `Video()`) and the ARIA attributes `.setAria()` does not type are not reported. Setters typed `number` get a number: `.addAttribute("rows", "3")` → `.setRows(3)`. A path in the `href` of an `A()`, and `allow`, are reported without a fix, since `.setHref()` takes a resolved route or `externalUrl(…)`, and `.setAllow()` an object.
+- **`prefer-htmx-api` leaves a lone `hx-preserve` or `hx-boost` alone**: `setHtmx()` needs an endpoint. On an element that makes a request they are still reported. `hx-swap-oob` now points to `Partial(ids.region, view)`.
+- **The class autofix of `no-tailwind-in-raw-class` and `no-tailwind-in-cssclass`** writes the two-argument calls: `border-t-2` → `.border("t", "2")`, `rounded-tl-lg` → `.rounded("tl", "lg")`, `last:border-b-0` → `.last({ border: ["b", "0"] })`. It also fixes negatives (`-mt-2` → `.neg("mt-2")`) and gradient angles (`bg-linear-45` → `.bgLinear(45)`).
+
+### 🐛 Fixed
+
+- **The autofix of `.setClass()` loses no class.** `Div().setClass("js-card p-4")` became `Div().p("4").setClass("js-card")`, where `.setClass()` drops the `p-4` again. It is now `Div().setClass("js-card").p("4")`. Where the element may already have classes (an earlier `.m("2")` or `.nav()`, a variable, your own component), the finding stays and there is no fix: `.setClass()` drops those classes and the typed calls would keep them. **Look for this in code that 4.2.0 or older fixed:** a `.setClass("…")` right after typed calls. `no-setclass-after-fluent-modifier` reports it.
+- **Classes of a utility with no fluent method are no longer rewritten** into a call that does not compile: `justify-items-center`, `border-spacing-2`, `outline-2`, `ring-offset-2`, `scale-x-50`, `scroll-mt-4`, `text-ellipsis` and others. They are still reported, and the message sends them to `.cssProp()`.
+- **`no-ternary-in-view-builder` advised `t.children(…)`, which does not exist.** It now names `IfThenElse(condition, () => …, () => …)`, or `IfThen(…)` where one side is empty. These count only `false`, `null` and `undefined` as false, so a condition that can be `""`, `0` or `NaN` becomes `(condition) || null`.
+- **`no-conditional-in-setclass` advised `t.addClass(…)`**, which another rule refuses. It now names `.when(Boolean(condition), (t) => t.bg("…"))` and `.setClasses([…])`.
+- **`no-dynamic-class-argument` and `no-dynamic-typed-styling-arg` no longer advise `staticManifest`**: it belongs to the safelist extractor and does not make a run-time argument build. They name `.whenMatch()` with one literal per branch, and `.setStyle()`.
+- **`prefer-nav-for-internal-links`** names `.nav(routes.page())` with a route from `defineRoutes()`.
+
+**Known limit:** a class whose value is off fluent-html's typed scale (`z-60`, `opacity-33`, `translate-x-1/2`) is still rewritten to the right method with a value TypeScript refuses. Use the bracket form there: `.z("[60]")`.
 
 ## [4.2.0] - 2026-12-23 - Exact fluent calls for more inline styles
 

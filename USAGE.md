@@ -82,8 +82,8 @@ The linter will warn you when you use `.setClass()` with Tailwind classes that h
 Div().setClass("bg-red-500 p-4")
 
 // Will produce:
-// warning: Avoid using .setClass() with 'bg-red-500'. Use .background() instead
-// warning: Avoid using .setClass() with 'p-4'. Use .padding() instead
+// warning: Avoid using .setClass() with 'bg-red-500'. Use .bg() instead
+// warning: Avoid using .setClass() with 'p-4'. Use .p() instead
 ```
 
 The `recommended` preset also reports mistakes that no type refuses:
@@ -99,8 +99,8 @@ Img().setSrc("/logo.png")                   // img-requires-alt: add .setAlt()
 ```typescript
 // Change to:
 Div()
-  .background("red-500")
-  .padding("4")
+  .bg("red-500")
+  .p("4")
 ```
 
 ## IDE Integration
@@ -132,10 +132,10 @@ Div().setClass("flex justify-center items-center p-4 bg-white rounded-lg shadow"
 // Use dedicated methods
 Div()
   .flex()
-  .justifyContent("center")
-  .alignItems("center")
-  .padding("4")
-  .background("white")
+  .justify("center")
+  .items("center")
+  .p("4")
+  .bg("white")
   .rounded("lg")
   .shadow()
 ```
@@ -143,13 +143,15 @@ Div()
 ### ✅ Also Good
 
 ```typescript
-// Use addClass() for pseudo-classes and responsive modifiers
+// States and breakpoints are typed style objects, never "hover:…" strings
 Div()
   .flex()
-  .justifyContent("center")
-  .padding("4")
-  .background("white")
-  .addClass("hover:bg-gray-50 md:p-6 lg:p-8")
+  .justify("center")
+  .p("4")
+  .bg("white")
+  .hover({ bg: "gray-50" })
+  .md({ p: "6" })
+  .lg({ p: "8" })
 ```
 
 ## Adjusting Severity
@@ -205,7 +207,7 @@ Or for a whole file:
 
 1. **Prevents style overrides** - `.setClass()` replaces all classes; dedicated methods append them
 2. **Type safety** - Methods are type-checked and autocompleted
-3. **Readability** - `.background("red-500")` is clearer than `.setClass("bg-red-500")`
+3. **Readability** - `.bg("red-500")` is clearer than `.setClass("bg-red-500")`
 4. **Consistency** - Encourages using the fluent-styling API throughout your codebase
 
 ## Next Steps

@@ -62,8 +62,10 @@ Mixed classes (some convertible, some not) are also handled:
 Div().setClass("bg-red-500 my-custom-class p-4")
 
 // After --fix
-Div().bg("red-500").p("4").setClass("my-custom-class")
+Div().setClass("my-custom-class").bg("red-500").p("4")
 ```
+
+`.setClass()` is only fixed on an element that shows it has no classes yet. After an earlier `.p()`, `.nav()` or `.apply()`, on a variable or on your own component, it drops classes that the typed calls would keep, so there it is reported without a fix.
 
 ## Installation
 
@@ -71,7 +73,7 @@ Div().bg("red-500").p("4").setClass("my-custom-class")
 npm install --save-dev eslint-plugin-fluent-html
 ```
 
-Since v2.0.0 the plugin declares `fluent-html` (>= 8.2.0) as a **peer dependency**: the raw-class fix tables (`no-tailwind-in-raw-class`, and the deprecated `no-known-modifiers-in-setclass`) are derived from `fluent-html/class-vocab` at rule-load, so they can never drift from the library's actual styling vocabulary. Your app already depends on `fluent-html`, so normally there is nothing to install — but linting must run on **Node >= 20.19** (the lib ships ESM; the plugin loads it via `require(esm)`). Only those rules need the peer; every other rule works without it.
+Since v2.0.0 the plugin declares `fluent-html` (>= 8.3.0) as a **peer dependency**: the raw-class fix tables (`no-tailwind-in-raw-class`, and the deprecated `no-known-modifiers-in-setclass`) are derived from `fluent-html/class-vocab` at rule-load, so they can never drift from the library's actual styling vocabulary. Your app already depends on `fluent-html`, so normally there is nothing to install — but linting must run on **Node >= 20.19** (the lib ships ESM; the plugin loads it via `require(esm)`). Only those rules need the peer; every other rule works without it.
 
 ## Usage
 
@@ -121,11 +123,11 @@ All rules are included in the `recommended` preset at the severity shown. 🔧 =
 
 | Rule | Recommended | What it does |
 |------|:-----------:|--------------|
-| `no-tailwind-in-raw-class` 🔧 | error | **(v3)** Tailwind utilities in `.addClass()`/`.setClass()`/`.setClasses()` literals, conditional `setClasses` entries and `.addAttribute("class", …)` — prefix-anchored against the derived vocab tables + the generated Tailwind root list; autofixes to the fluent chain incl. variant style objects for variant tokens (`hover:bg-blue-600` → `.hover({ bg: "blue-600" })`, nested heads as nested keys) |
-| `no-dynamic-class-argument` | error | **(v3)** Non-literal arg to `.addClass()`/`.setClass()`/`.cssClass()` — invisible to the safelist extractor; routes to `.when()`/`Match` literal branches or `staticManifest` |
+| `no-tailwind-in-raw-class` 🔧 | error | **(v3)** Tailwind utilities in `.addClass()`/`.setClass()`/`.setClasses()` literals, conditional `setClasses` entries and `.addAttribute("class", …)` — prefix-anchored against the derived vocab tables + the generated Tailwind root list; autofixes to the fluent chain incl. variant style objects for variant tokens (`hover:bg-blue-600` → `.hover({ bg: "blue-600" })`, nested heads as nested keys). A class of a utility with no method (`justify-items-center`) is reported without a fix |
+| `no-dynamic-class-argument` | error | **(v3)** Non-literal arg to `.addClass()`/`.setClass()`/`.cssClass()` — invisible to the safelist extractor; use `.when()`/`.whenMatch()` with one literal per branch, or `.setStyle()` for a value known only at run time |
 | `no-tailwind-in-cssclass` 🔧 | error | **(v3)** Tailwind-shaped token inside `.cssClass()` (the non-Tailwind intent marker) — keeps the sanctioned hatch clean |
 | `require-satisfies-variant-object` | error | **(v4)** Extracted variant style objects (passed by name or spread into `.hover({…})`/`.variant()`) must pin their declaration with `satisfies VariantStyleObject` — excess-property key spell-checking doesn't reach through a plain variable |
-| `no-dynamic-typed-styling-arg` | error | **(v4.1)** Non-literal argument into any of the 159 *typed* styling methods (`.bg(color)`, `.w("px", width)`, ternaries included) — the safelist extractor fails the css build on it; inline the literal or add the token to `staticManifest` |
+| `no-dynamic-typed-styling-arg` | error | **(v4.1)** Non-literal argument into any of the 159 *typed* styling methods (`.bg(color)`, `.w("px", width)`, ternaries included) — the safelist extractor fails the css build on it; inline the literal, branch with `.when()`/`.whenElse()`/`.whenMatch()`, or use `.setStyle()` for a value known only at run time |
 | `match-subset-default` | error | **(v4.1)** Type-aware: `Match`/`whenMatch` over a finite literal union or enum carrying a default that hides a strict subset — missing members reported by name (numeric enums by member name); a default over full coverage is unreachable. No-ops without type-aware parser services |
 | `prefer-match` 💡 | warn | **(v4.1)** 2+ sibling `IfThen` calls (or chained `.when` links) dispatching on one discriminant — suggests merging into `Match(x, "prop", {…})` / `.whenMatch(x, {…})` |
 | `no-unescaped-data-in-raw` | error | **(v4.3)** A run-time value interpolated directly into `Raw()` markup without `escapeHtml()`. Direct interpolation only: no report does not mean the markup is safe. Lint with type information; without it, set this rule to `warn` |
@@ -143,15 +145,15 @@ All rules are included in the `recommended` preset at the severity shown. 🔧 =
 | `prefer-foreach` 🔧 | warn | `.map()` as element children → `ForEach` (`Div(...xs.map(Row))` / `Div(xs.map(Row))` → `Div(ForEach(xs, Row))`) |
 | `no-conditional-in-setclass` | warn | Ternaries/conditionals embedded in a class string |
 | `no-innerhtml-swap` 🔧 | error | `innerHTML`/`outerHTML` swaps — prefer `outerMorph` |
-| `prefer-set-method` 🔧 | warn | `addAttribute("type", …)` → `.setType(…)`; flags `aria-*`/`data-*`/`style`/`role`/`title`/`tabindex` |
+| `prefer-set-method` 🔧 | warn | `addAttribute("type", …)` → `.setType(…)`; flags `aria-*`/`data-*`/`style`/`role`/`title`/`tabindex`. An attribute the element has no setter for (`loading` on `Video()`) is not reported |
 | `prefer-toggle` 🔧 | warn | **(v6)** boolean `addAttribute("disabled", …)` → `.toggle("disabled")` |
 | `no-raw-ids` | warn | Hardcoded id strings — use `defineIds`/`createId` |
-| `no-ternary-in-view-builder` | warn | Ternaries in view builders — prefer `IfThenElse`/`Match` |
+| `no-ternary-in-view-builder` | warn | Ternaries in view builders — prefer `IfThenElse`/`IfThen`/`Match`. They count only `false`, `null` and `undefined` as false, so a condition that can be `""`, `0` or `NaN` becomes `(condition) \|\| null` |
 | `no-superfluous-view-return-type` 🔧 | warn | Redundant `: View` return annotations |
-| `anchor-requires-cursor-pointer` 🔧 | warn | `A().setHtmx(...)` needs `.cursor("pointer")` |
+| `anchor-requires-cursor-pointer` 🔧 | warn | An `A()` with no address (`.setHref()`) and no click verb (`.nav()`, `.tab()`, `.submit()`, `.fragment()`, `.fire()`) shows no pointer: add `.cursor("pointer")` |
 | `prefer-unit-overload` 🔧 | warn | `.w("[180px]")` → `.w("px", 180)` |
-| `prefer-htmx-api` | warn | Raw `hx-*` attributes → the typed HTMX API |
-| `prefer-form-for` | warn | Untyped form fields → the typed `Form<T>` binding |
+| `prefer-htmx-api` | warn | Raw `hx-*` attributes → the typed HTMX API, `hx-swap-oob` → `Partial()`. A lone `hx-preserve` or `hx-boost` is not reported |
+| `prefer-form-for` | warn | Untyped form fields → the typed `Form<T>` binding. File inputs are not reported |
 | `no-removed-v4-utilities` | error | **(v6)** Tailwind v3 utilities removed in v4 (`*-opacity-*`, `bg-gradient-*`, …) |
 | `no-raw-icon-string` | warn | **(v6)** `Raw("<svg…>")` icon injection → the typed SVG builders |
 | `no-fluent-equivalent-in-setstyle` | warn | Static CSS in `setStyle`/`addStyle`/`setStyles` that a fluent method already covers (`width:44px` → `.w("px", 44)`) |
@@ -165,8 +167,8 @@ Three error-level rules close the raw-class-string hole around the typed styling
 Replace with: .gridCols("1").sm({ gridCols: "2" }). [autofix]
 
 .addClass(colors) is invisible to the safelist extractor — styles can silently
-disappear in production. Use .when(...) / Match(...) with literal classes per
-branch, or defineTheme's staticManifest for token-driven values.
+disappear in production. Use .when(...) / .whenMatch(...) with one literal call per
+branch, or .setStyle(...) for a value known only at run time.
 ```
 
 - **`no-tailwind-in-raw-class`** — flags a token when the derived fix table maps it, when it carries a known variant head (`hover:`, `sm:`, `[&>li]:`, …), or when it is Tailwind-shaped **and** its root is in the generated Tailwind root list (from the lib's pinned Tailwind design system). Matching is prefix-anchored, never a bare shape regex — `sidebar-backdrop`, `entry-row`, `hamburger-line` are never flagged. When every flagged token is mappable the whole call autofixes to the fluent chain, folding variant tokens into variant style objects (tier-1 methods or `.variant()`).
