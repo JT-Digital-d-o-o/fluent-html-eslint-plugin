@@ -54,6 +54,18 @@ runSuite("no-known-modifiers-in-setclass (addClass)", noKnownModifiersInSetclass
     { code: `Div().setClass("bg-grid custom-thing")`, options: [{ ignoredClasses: ["bg-grid"] }] },
   ],
   invalid: [
+    // .setClass() replaces what stands before it: what it keeps goes first
+    ...[
+      ['Div().setClass("js-card -m-2 p-4")', 'Div().setClass("js-card -m-2").p("4")'],
+      ['Div().setClass("p-4 js-card")', 'Div().setClass("js-card").p("4")'],
+      ['Div().setClass("hover:p-2 p-4")', 'Div().setClass("hover:p-2").p("4")'],
+      // It dropped .m("2"), which .p("4") would keep
+      ['Div().m("2").setClass("p-4")', null],
+    ].map(([code, output]) => ({
+      code,
+      output,
+      errors: code.includes("hover") ? [{ messageId: "useVariantMethod" }, { messageId: "useKnownModifier" }] : [{ messageId: "useKnownModifier" }],
+    })),
     // ignoredClasses — bg-red-500 is NOT in the ignore list, so it's still flagged
     {
       code: `Div().addClass("bg-grid bg-red-500")`,
@@ -695,6 +707,11 @@ runSuite("prefer-set-method", preferSetMethod, {
       errors: [{ messageId: "preferSetMethod" }],
     },
     {
+      code: `t.addAttribute("maxlength", String(...limits))`,
+      output: `t.setMaxlength(String(...limits))`,
+      errors: [{ messageId: "preferSetMethod" }],
+    },
+    {
       code: `Progress().addAttribute("max", "10")`,
       output: `Progress().setMax(10)`,
       errors: [{ messageId: "preferSetMethod" }],
@@ -950,6 +967,8 @@ runSuite("anchor-requires-cursor-pointer", anchorRequiresCursorPointer, {
     { code: "A(\"Click\").setHref(`mailto:${email}`)" },
     { code: `A("Click").setHref(isDraft ? draftUrl : url)` },
     { code: `A("Click").setHref(url ?? "https://example.com")` },
+    { code: `A("Click").setHref(undefined).setHref("/page")` },
+    { code: `A("Click").addAttribute("href", "/page")` },
   ],
   invalid: [
     // A() without cursor
@@ -964,6 +983,12 @@ runSuite("anchor-requires-cursor-pointer", anchorRequiresCursorPointer, {
       output: `A("Click").setHref(${href}).cursor("pointer")`,
       errors: [{ messageId: "missingCursorPointer" }],
     })),
+    // The last address is the one the link has
+    {
+      code: `A("Click").setHref("/page").setHref(undefined)`,
+      output: `A("Click").setHref("/page").setHref(undefined).cursor("pointer")`,
+      errors: [{ messageId: "missingCursorPointer" }],
+    },
     // Requests and behaviors that are not click verbs set no cursor
     ...['setHtmx(hx(url))', 'behavior("back")', 'defer(ids.panel, routes.panel())', 'poll(routes.status())', 'setTarget("_blank")'].map((call) => ({
       code: `A("Click").${call}`,
@@ -1022,6 +1047,15 @@ function runTsSuite(name, rule, tests) {
     console.log(`  ❌ FAILED: ${e.message}`);
   }
 }
+
+runTsSuite("anchor-requires-cursor-pointer (optional chaining)", anchorRequiresCursorPointer, {
+  valid: [{ code: `A("Click").setHref(user?.url ?? "/page")` }, { code: `A("Click").setHref(user!.url)` }],
+  invalid: ["user?.url", "user?.links.home()", "user?.url as string"].map((href) => ({
+    code: `A("Click").setHref(${href})`,
+    output: `A("Click").setHref(${href}).cursor("pointer")`,
+    errors: [{ messageId: "missingCursorPointer" }],
+  })),
+});
 
 runTsSuite("no-superfluous-view-return-type", noSuperfluousViewReturnType, {
   valid: [
@@ -1269,7 +1303,7 @@ runSuite("prefer-htmx-api", preferHtmxApi, {
       errors: [{ messageId: "preferHtmxApi", data: { attr: "hx-confirm" } }],
     },
     // On an element that makes a request, setHtmx() takes these too
-    ...['addAttribute("hx-get", url)', 'setHtmx(hx(url))', 'hxPost(url)'].map((request) => ({
+    ...['addAttribute("hx-get", url)', 'setHtmx(hx(url))', 'hxPost(url)', "nav(route)", "tab(route)", "submit(route)", "fragment(ids.a, route)", "fire(route)"].map((request) => ({
       code: `Div().addAttribute("hx-preserve", "true").${request}`,
       errors: [
         ...(request.startsWith("add") ? [{ messageId: "preferHtmxApi", data: { attr: "hx-get" } }] : []),
@@ -2626,6 +2660,26 @@ runSuite("no-tailwind-in-raw-class (sides, corners, angles, negatives, utilities
       output: null,
       errors: [{ messageId: "tailwindNoMethod" }],
     })),
+    // Values no method takes: a gradient variable, a stretch in percent
+    ...["bg-radial-(--g)", "bg-linear-(--g)", "font-stretch-50%"].map((className) => ({
+      code: `Div().addClass("${className}")`,
+      output: null,
+      errors: [{ messageId: "tailwindNoMethod" }],
+    })),
+    { code: 'Div().addClass("bg-linear-007")', output: 'Div().bgLinear("007")', errors: [{ messageId: "replaceWith" }] },
+    // .setClass() replaces what stands before it: what it keeps goes first
+    ...[
+      ['Div().setClass("js-card -mt-2")', 'Div().setClass("js-card").neg("mt-2")'],
+      ['Div().setClass("p-4 js-card")', 'Div().setClass("js-card").p("4")'],
+      ['Div().setId("a").addAttribute("x", "y").toggle("hidden").setClass("p-4")', 'Div().setId("a").addAttribute("x", "y").toggle("hidden").p("4")'],
+      ['Div().addClass("p-4 js-card")', 'Div().p("4").addClass("js-card")'],
+      ['Div().m("2").addClass("p-4")', 'Div().m("2").p("4")'],
+    ].map(([code, output]) => ({ code, output, errors: [{ messageId: "replaceWith" }] })),
+    // It dropped classes, which .p("4") would keep, or may have
+    ...[
+      'Div().m("2")', 'Div().addClass("js-a")', 'Div().setClass("js-a")', 'Div().addAttribute("class", "js-a")', "Div().addAttribute(name, value)",
+      'A("x").nav(route)', "Div().apply(card)", "Div().when(on, big)", "Div().hover({})", "Card()", "card", "ui.Card()",
+    ].map((start) => ({ code: `${start}.setClass("p-4")`, output: null, errors: [{ messageId: "replaceWith" }] })),
     { code: 'Div().addClass("hover:justify-self-end")', output: null, errors: [{ messageId: "variantNoMethod" }] },
   ],
 });

@@ -5,7 +5,7 @@
 // generated TAILWIND_ROOTS list (from the lib's pinned design system) — so
 // `sidebar-backdrop` / `entry-row` / `hamburger-line` are never flagged.
 
-import { argumentText, FixablePattern, findPattern, getVariantTables } from "./derive-fixable";
+import { argumentText, FixablePattern, findPattern, getVariantTables, hasNoMethod } from "./derive-fixable";
 import { TAILWIND_ROOTS } from "./vocab.generated";
 
 /** Split a class token on `:` outside brackets: variant heads + base utility. */
@@ -92,7 +92,7 @@ export function classifyBase(base: string): BaseClassification {
   if (base.startsWith("-") && classifyBase(base.slice(1)).kind !== "not-tailwind") {
     return { kind: "mapped", pattern: NEGATIVE, fix: `.neg(${argumentText(NEGATIVE, base)})` };
   }
-  if (TAILWIND_SHAPE.test(base)) {
+  if (hasNoMethod(base) || TAILWIND_SHAPE.test(base)) {
     const root = tailwindRootOf(base);
     if (root !== null) return { kind: "tailwind-unmapped", root };
   }

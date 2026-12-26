@@ -1,4 +1,5 @@
 import { Rule } from "eslint";
+import { mayHaveClasses } from "../chain";
 import { argumentText, FixablePattern, findPattern, getFixableTables } from "../derive-fixable";
 
 // FIXABLE_PATTERNS + MODIFIER_MAP are derived from fluent-html/class-vocab at
@@ -209,6 +210,7 @@ const rule: Rule.RuleModule = {
           const classNames = arg.value.split(/\s+/).filter(Boolean);
           const fixableClasses: MatchResult[] = [];
           const remainingClasses: string[] = [];
+          const fixable = !(calleeName === "setClass" && mayHaveClasses(node));
 
           for (const className of classNames) {
             // Ignored classes are never flagged or auto-fixed
@@ -279,7 +281,7 @@ const rule: Rule.RuleModule = {
                   className: violation.className,
                   method: violation.method,
                 },
-                fix: match ? (fixer) => {
+                fix: match && fixable ? (fixer) => {
                   // Build the replacement
                   const methodCalls = fixableClasses.map(m => m.methodCall).join("");
 
@@ -300,7 +302,8 @@ const rule: Rule.RuleModule = {
 
                     return fixer.replaceTextRange(
                       [dotStart, argsEnd],
-                      methodCalls + remainingCall
+                      // setClass replaces what stands before it
+                      calleeName === "setClass" ? remainingCall + methodCalls : methodCalls + remainingCall
                     );
                   }
                 } : undefined,

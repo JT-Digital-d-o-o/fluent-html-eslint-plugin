@@ -80,7 +80,7 @@ function advice(ternary: any): string {
 }
 
 const CONDITION =
-  "Unlike a ternary, only false, null and undefined count as false: write Boolean(condition) where it can be \"\", 0 or NaN. A value that can be null reaches the first callback without the null: (value) => ….";
+  "Unlike a ternary, only false, null and undefined count as false: write (condition) || null where it can be \"\", 0 or NaN. A value that can be null reaches the first callback without the null: (value) => ….";
 
 const rule: Rule.RuleModule = {
   meta: {

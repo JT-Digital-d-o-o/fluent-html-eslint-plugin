@@ -84,6 +84,7 @@ const NO_METHOD = new RegExp(
       "text-(?:ellipsis|clip|start|end)",
       "list-(?:image|item)",
       "bg-none",
+      "bg-(?:linear|radial|conic)-\\(.*",
       "accent-auto",
     ].join("|") +
     ")(?:-|$)",
@@ -317,9 +318,14 @@ export function getFixableTables(): { patterns: readonly FixablePattern[]; modif
   return cached;
 }
 
+/** True for a Tailwind utility that is known to have no fluent method. */
+export function hasNoMethod(className: string): boolean {
+  return NO_METHOD.test(className);
+}
+
 /** The pattern a class maps to, or null when fluent-html has no method for it. */
 export function findPattern(className: string): FixablePattern | null {
-  if (NO_METHOD.test(className)) return null;
+  if (hasNoMethod(className)) return null;
   return getFixableTables().patterns.find((p) => (p.exactMatch ? className === p.pattern : className.startsWith(p.pattern))) ?? null;
 }
 
@@ -328,7 +334,7 @@ export function argumentText(pattern: FixablePattern, className: string): string
   const value = pattern.exactMatch ? pattern.fixedValue : className.slice(pattern.pattern.length);
   if (value === undefined) return "";
   // Gradient angles are typed as numbers
-  const text = /^bg(?:Linear|Conic)$/.test(pattern.methodName) && /^\d+$/.test(value) ? value : `"${value}"`;
+  const text = /^bg(?:Linear|Conic)$/.test(pattern.methodName) && /^(?:0|[1-9]\d*)$/.test(value) ? value : `"${value}"`;
   return pattern.direction ? `"${pattern.direction}", ${text}` : text;
 }
 

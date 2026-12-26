@@ -211,6 +211,42 @@ const cases = [
     param: "user: { on: boolean } | null",
     html: `<div class="${`js-user ${classes}`.trim()}"></div>`,
   })),
+].concat([
+  // What a ternary counts as false and IfThenElse() does not. The callback has the value without the null.
+  ...["", "a", null, undefined].map((nick) => ({
+    message: `ternary, nick = ${JSON.stringify(nick)}`,
+    before: '(nick) => Div(nick ? Span(nick) : P("none"))',
+    after: '(nick) => Div(IfThenElse((nick) || null, (value) => Span(value), () => P("none")))',
+    args: [nick],
+    param: "nick: string | null | undefined",
+  })),
+  ...[0, NaN, 2].map((count) => ({
+    message: `ternary, count = ${count}`,
+    before: '(count) => Div(count ? Span(String(count)) : P("none"))',
+    after: '(count) => Div(IfThenElse((count) || null, (value) => Span(String(value)), () => P("none")))',
+    args: [count],
+  })),
+  ...[true, false].map((open) => ({
+    message: `ternary, open = ${open}`,
+    before: '(open) => Div(open ? Span("open") : P("none"))',
+    after: '(open) => Div(IfThenElse((open) || null, () => Span("open"), () => P("none")))',
+    args: [open],
+    param: "open: boolean",
+  })),
+  // The brackets keep `??` and a nested ternary one condition
+  ...[null, "", "a"].map((nick) => ({
+    message: `ternary over ??, nick = ${JSON.stringify(nick)}`,
+    before: '(nick) => Div(nick ?? "" ? Span("named") : P("none"))',
+    after: '(nick) => Div(IfThenElse((nick ?? "") || null, () => Span("named"), () => P("none")))',
+    args: [nick],
+    param: "nick: string | null",
+  })),
+].map((c) => ({
+  rule: "no-ternary-in-view-builder",
+  says: 'write (condition) || null where it can be "", 0 or NaN',
+  html: rendered(c.before, ...c.args),
+  ...c,
+})), [
   {
     message: "classAttribute",
     rule: "no-tailwind-in-raw-class",
@@ -219,7 +255,7 @@ const cases = [
     after: "() => Div().p(\"4\").cssClass(\"js-card\")",
     html: '<div class="p-4 js-card"></div>',
   },
-];
+]);
 
 // The parameter types of the cases above.
 const PARAMS = {
@@ -228,6 +264,9 @@ const PARAMS = {
 const typed = (c) => c.after.replace(/^\((\w*)\)/, (_, name) => `(${name && (c.param ?? PARAMS[name])})`);
 
 // `before` and `after` are statements.
+const ANCHOR =
+  "This A() shows no pointer: a browser gives one to a link with an address (.setHref()), and .nav(), .tab(), .submit(), .fragment() and .fire() set it. " +
+  'Add .cursor("pointer") if it can be clicked.';
 const statements = [
   {
     rule: "no-ternary-in-view-builder",
@@ -246,12 +285,6 @@ const statements = [
     says: "Use IfThen(!(condition), () => …)",
     before: 'Div(names.length > 3 ? null : Span("a"));',
     after: 'Div(IfThen(!(names.length > 3), () => Span("a")));',
-  },
-  {
-    rule: "no-ternary-in-view-builder",
-    says: 'write Boolean(condition) where it can be "", 0 or NaN',
-    before: 'Div(names.length ? Span("some") : P("none"));',
-    after: 'Div(IfThenElse(Boolean(names.length), () => Span("some"), () => P("none")));',
   },
   {
     rule: "no-ternary-in-view-builder",
@@ -442,7 +475,7 @@ const statements = [
   },
   {
     rule: "anchor-requires-cursor-pointer",
-    says: "an address (.setHref()), and .nav()",
+    says: ANCHOR,
     before: 'A("Users");',
     after: 'A("Users").nav(routes.page()); A("Users").setHref(routes.page.resolve());',
   },
@@ -561,6 +594,12 @@ const ATTRIBUTES = {
   Circle: "cx=1 cy=1 r=1",
 };
 
+// The element has no setter for these, so nothing is reported.
+const UNFIXED = [
+  "Input size=3", "Input width=3", "Input src=/a", "Input alt=x", "Input formaction=/x", "Form name=a", "Form rel=noopener",
+  "Video loading=lazy", "Td width=3", "Li value=3", "Ol type=a", "Svg stroke-linecap=round", "Svg fill-rule=evenodd",
+];
+
 const only = (rule) => ({ [`fluent-html/${rule}`]: 2 });
 const parserOptions = { ecmaVersion: 2020, sourceType: "module" };
 const written = [];
@@ -574,17 +613,22 @@ for (const className of CLASSES) {
   const code = linter.verifyAndFix(`Div().addClass("${className}");`, { parserOptions, rules: only("no-tailwind-in-raw-class") }).output;
   written.push({ label: className, code, className });
 }
+const unfixed = [];
 for (const [element, pairs] of Object.entries(ATTRIBUTES)) {
   for (const pair of pairs.split(" ")) {
     const at = pair.indexOf("=");
     const code = `${element}().addAttribute("${pair.slice(0, at)}", "${pair.slice(at + 1)}");`;
-    written.push({ label: `${element} ${pair}`, code: linter.verifyAndFix(code, { parserOptions, rules: only("prefer-set-method") }).output });
+    const fixed = linter.verifyAndFix(code, { parserOptions, rules: only("prefer-set-method") }).output;
+    if (fixed === code) unfixed.push(`${element} ${pair}`);
+    written.push({ label: `${element} ${pair}`, code: fixed });
   }
 }
 for (const method of UNIT_METHODS) {
   const code = linter.verifyAndFix(`Div().${method}("[3px]");`, { parserOptions, rules: only("prefer-unit-overload") }).output;
   written.push({ label: `${method} in px`, code, expect: `Div().${method}("px", 3);` });
 }
+
+assert.deepStrictEqual(unfixed, UNFIXED);
 
 const errorsOf = typeErrors([
   ...cases.map((c) => `(${typed(c)});`),
@@ -639,6 +683,27 @@ for (const c of written) {
   });
 }
 
+// A fix changes how a class is written, not which classes the element ends up with.
+let combined = 0;
+for (const rule of ["no-tailwind-in-raw-class", "no-known-modifiers-in-setclass"]) {
+  for (const start of ["Div()", 'Div().setId("a")', 'Div().p("8")', 'Div().addClass("js-old")']) {
+    for (const [i, className] of CLASSES.entries()) {
+      const other = CLASSES[(i * 7 + 3) % CLASSES.length];
+      for (const list of [className, `js-card ${className}`, `${className} js-card ${other}`]) {
+        for (const call of ["setClass", "addClass"]) {
+          const code = `${start}.${call}("${list}")`;
+          const { output } = linter.verifyAndFix(code, { parserOptions, rules: only(rule) });
+          const [before, after] = [code, output].map((c) => /class="([^"]*)"/.exec(rendered(c))[1].split(" ").sort().join(" "));
+          combined++;
+          if (before === after) continue;
+          failed++;
+          console.log(`❌ ${rule}: ${code} → ${output} renders ${after}`);
+        }
+      }
+    }
+  }
+}
+
 for (const id of Object.keys(rules)) {
   const rule = id.slice("fluent-html/".length);
   for (const messageId of Object.keys(plugin.rules[rule].meta.messages)) {
@@ -648,5 +713,5 @@ for (const id of Object.keys(rules)) {
     console.log(`❌ ${rule}/${messageId} has no case here`);
   }
 }
-console.log(`[follow-message] ${cases.length + statements.length} messages followed, ${written.length} written calls checked, ${failed} failed`);
+console.log(`[follow-message] ${cases.length + statements.length} messages followed, ${written.length} written calls checked, ${combined} fixes rendered, ${failed} failed`);
 if (failed > 0) process.exit(1);

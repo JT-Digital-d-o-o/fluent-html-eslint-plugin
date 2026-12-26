@@ -120,7 +120,9 @@ const NUMBER_ELEMENT_SETTERS = new Set(["setValue", "setMin", "setMax"]);
 /** `"3"` → `3` and `String(n)` → `n`; null when the value is not one of these. */
 function numberText(value: any, sourceCode: Rule.RuleContext["sourceCode"]): string | null {
   if (value.type === "Literal" && typeof value.value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.value)) return String(Number(value.value));
-  if (value.type === "CallExpression" && value.callee.name === "String" && value.arguments.length === 1) return sourceCode.getText(value.arguments[0]);
+  if (value.type === "CallExpression" && value.callee.name === "String" && value.arguments.length === 1 && value.arguments[0].type !== "SpreadElement") {
+    return sourceCode.getText(value.arguments[0]);
+  }
   return null;
 }
 

@@ -1,5 +1,6 @@
 import { Rule } from "eslint";
 import { analyzeToken, isTailwindToken, TokenAnalysis } from "../tailwind-token";
+import { mayHaveClasses } from "../chain";
 import { getVariantTables } from "../derive-fixable";
 
 // The CI-blocking guard on raw Tailwind strings (llm-styling/escape-hatch;
@@ -170,14 +171,15 @@ const rule: Rule.RuleModule = {
           const { flagged, remaining } = analyze(arg.value);
           if (flagged.length === 0) return;
 
-          // Whole-call autofix only when every flagged token has a fluent chain.
+          // Whole-call autofix only when every flagged token has a fluent chain and no class gets lost or comes back.
           const allMappable = flagged.every((a) => a.fluentChain !== null);
-          const fix = allMappable
+          const fix = allMappable && !(calleeName === "setClass" && mayHaveClasses(node))
             ? (fixer: Rule.RuleFixer): Rule.Fix => {
                 const chain = flagged.map((a) => a.fluentChain).join("");
                 const keep = remaining.length > 0 ? `.${calleeName}("${remaining.join(" ")}")` : "";
                 const dotStart = node.callee.property.range[0] - 1;
-                return fixer.replaceTextRange([dotStart, node.range[1]], chain + keep);
+                // setClass replaces what stands before it, so what it keeps goes first
+                return fixer.replaceTextRange([dotStart, node.range[1]], calleeName === "setClass" ? keep + chain : chain + keep);
               }
             : undefined;
 

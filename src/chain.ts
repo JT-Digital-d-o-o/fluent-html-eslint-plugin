@@ -1,4 +1,5 @@
 import type { SourceCode } from "eslint";
+import { isElement } from "./element-setters";
 
 /** One `.name(…)` link of a method chain. */
 export type ChainLink = { name: string; call: any };
@@ -32,4 +33,23 @@ export function chainLinks(root: any): ChainLink[] {
     if (member.property.type === "Identifier") links.push({ name: member.property.name, call: member.parent });
   }
   return links;
+}
+
+const KEEPS_CLASSES = /^(?:set(?!Class)[A-Z]|addStyle$|toggle$|hx[A-Z])/;
+
+/**
+ * True when the element may already have classes where this call stands, so `.setClass()` drops something that the
+ * typed calls a fix writes instead would keep: an earlier `.p()` or `.nav()`, or a start the chain does not show.
+ */
+export function mayHaveClasses(call: any): boolean {
+  let current = call.callee.object;
+  while (current.type === "CallExpression" && current.callee.type === "MemberExpression") {
+    const { property } = current.callee;
+    const name = property.type === "Identifier" ? property.name : "";
+    const attribute = name === "addAttribute" ? current.arguments[0]?.value : undefined;
+    const isOtherAttribute = typeof attribute === "string" && attribute !== "class";
+    if (!KEEPS_CLASSES.test(name) && !isOtherAttribute) return true;
+    current = current.callee.object;
+  }
+  return !(current.type === "CallExpression" && current.callee.type === "Identifier" && isElement(current.callee.name));
 }

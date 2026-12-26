@@ -32,7 +32,9 @@ const HX_ATTRIBUTES = new Set([
 // These two also work on an element that makes no request, where setHtmx() cannot set them: it needs an endpoint.
 const WITHOUT_REQUEST = new Set(["hx-preserve", "hx-boost"]);
 const REQUEST_ATTRIBUTE = /^hx-(?:get|post|put|patch|delete)$/;
-const REQUEST_METHODS = new Set(["setHtmx", "hxGet", "hxPost"]);
+const REQUEST_METHODS = new Set([
+  "setHtmx", "hxGet", "hxPost", "nav", "tab", "submit", "fragment", "fire", "search", "onChange", "poll", "defer",
+]);
 
 function makesRequest(node: any): boolean {
   return chainLinks(chainRoot(node)).some(
