@@ -2,7 +2,7 @@
 
 All notable changes to `eslint-plugin-fluent-html` are documented here.
 
-## [4.3.0] - Unreleased - Unescaped data, inline handlers, missing alt text, and advice that compiles
+## [4.3.0] - 2026-12-27 - Unescaped data, inline handlers, missing alt text, and advice that compiles
 
 Three new rules, none autofixed, and two existing rules that see more. The existing rules stop reporting right code, their messages name only code that compiles, and the class autofix no longer loses classes.
 
